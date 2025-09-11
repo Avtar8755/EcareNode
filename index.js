@@ -9,8 +9,7 @@ const path = require('path');
 require('dotenv').config();
 
 const multer = require("multer");
-const faceapi = require("@vladmandic/face-api");
-const tf = require("@tensorflow/tfjs-node");
+
 const fs = require("fs");
 const User = require("./models/face_detection/user");
 
