@@ -10,7 +10,7 @@ const AppointmentPrescription = require('../models/patient_nurse/appointment_pre
 const DoctorLeave = require('../models/doctor/doctor_leave')
 const fs = require("fs");
 const path = require("path");
-const { data } = require('@tensorflow/tfjs-node');
+
 const mailQueue = require("../config/queue");
 require('dotenv').config();
 

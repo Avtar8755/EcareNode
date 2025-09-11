@@ -10,7 +10,6 @@ const moment = require('moment-timezone')
 const Qualification = require("../models/admin/qualification_model");
 const Specialization = require("../models/admin/specialization_model");
 const Department = require("../models/admin/department_model");
-const { data } = require('@tensorflow/tfjs-node');
 
 function normalizeIds(input) {
   let ids = input;
