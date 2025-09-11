@@ -1,6 +1,5 @@
 const mongoose = require("mongoose");
 const moment = require('moment-timezone');
-const { unique } = require("@tensorflow/tfjs-node");
 const qualificationSchema = new mongoose.Schema({
     qualification_code:{type:String,required: true,unique:true},
     name: { type: String, required: true, unique: true },
