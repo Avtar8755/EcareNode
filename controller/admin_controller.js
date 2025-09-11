@@ -14,7 +14,6 @@ const Specialization = require("../models/admin/specialization_model");
 const moment = require("moment-timezone")
 const fs = require('fs');
 const path = require('path');
-const { data } = require('@tensorflow/tfjs-node')
 require('dotenv').config();
 
 
