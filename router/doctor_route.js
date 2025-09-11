@@ -1,0 +1,64 @@
+const express = require('express');
+const router = express.Router();
+const { verifyToken, checkPermission } = require('../middleware/verify_auth_permission')
+const doctor_controller = require('../controller/doctor_controller')
+
+router.route('/createPrescriptionParent').post(
+    verifyToken,
+    checkPermission('write_prescription'),
+    doctor_controller.createPrescriptionParent
+).all((req, res) => {
+    res.status(400).json({
+        status: "0",
+        message: `Invalid request method. Use POST only, not ${req.method}`
+    })
+});
+
+router.route('/addMedicineToPrescription').post(
+    verifyToken,
+    checkPermission('write_prescription'),
+    doctor_controller.addMedicineToPrescription
+).all((req,res) => {
+    res.status(400).json({
+        status: "0",
+        message: `Invalid request method. Use POST only, not ${req.method}`
+    })
+});
+
+router.route('/getPrescriptionHeaderBasedOnPatient')
+.post(verifyToken,checkPermission('view_prescription'),doctor_controller.getPrescriptionHeaderBasedOnPatient)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+
+router.route('/getLinesBasedOnPrescription')
+.post(verifyToken,checkPermission('view_prescription'),doctor_controller.getLinesBasedOnPrescription)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method.Use POST only, not ${req.method}`
+    })
+})
+
+router.route('/getDoctorsByDate')
+.post(verifyToken,checkPermission('add_patient','book_appointment'),doctor_controller.getDoctorsByDate)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/getAppoinmentBasedOnPatient')
+.post(verifyToken,checkPermission('view_patients'),doctor_controller.getAppoinmentBasedOnPatient)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+
+
+module.exports = router;

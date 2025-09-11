@@ -1,0 +1,1447 @@
+const mongoose = require('mongoose')
+const User = require('../models/users/users_model')
+const Permission = require('../models/users/permission')
+const Role = require('../models/users/role')
+const Hospital = require('../models/admin/hospital_models')
+const Department = require('../models/admin/department_model')
+const MedicineCategory = require('../models/admin/medicine_cata')
+const Medicine = require('../models/admin/medicine')
+const GVRReports = require('../models/admin/gvr_models')
+const DoctorSchedule = require('../models/admin/doctor_slot')
+const Counter = require('../models/admin/code_genrater')
+const Qualification = require('../models/admin/qualification_model')
+const Specialization = require("../models/admin/specialization_model");
+const moment = require("moment-timezone")
+const fs = require('fs');
+const path = require('path');
+const { data } = require('@tensorflow/tfjs-node')
+require('dotenv').config();
+
+
+async function getNextCode() {
+  const counter = await Counter.findOneAndUpdate(
+    { name: 'doctor_slot' },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true }
+  );
+
+  const paddedNumber = String(counter.seq).padStart(6, '0');
+  return `SCHD-${paddedNumber}`;
+};
+
+async function getUniqueCode(prefix, counterName) {
+  const counter = await Counter.findOneAndUpdate(
+    { name: counterName },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true }
+  );
+
+  const paddedNumber = String(counter.seq).padStart(6, "0");
+  return `${prefix}-${paddedNumber}`;
+}
+
+exports.createPermission = async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Permission name is required' });
+    }
+
+    const existing = await Permission.findOne({ name });
+    if (existing) {
+      return res.status(400).json({ success: false, message: 'Permission already exists' });
+    }
+
+    const newPermission = await Permission.create({ name });
+    res.status(200).json({ success: true, permission: newPermission });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Something went wrong', error: error.message });
+  }
+}
+
+exports.createRole = async (req, res) => {
+  try {
+    const { name, permissionIds } = req.body;
+
+    let role = await Role.findOne({ name });
+    if (role) return res.status(400).json({ message: 'Role already exists' });
+
+    role = await Role.create({ name, permissions: permissionIds });
+    return res.status(200).json({ success: true, data: role });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
+exports.assignPermissionsToRole = async (req, res) => {
+  try {
+    const { roleId, permissionIds } = req.body;
+
+    if (!roleId || !Array.isArray(permissionIds) || permissionIds.length === 0) {
+      return res.status(400).json({ success: false, message: "Role ID and at least one permission ID are required." });
+    }
+
+    const role = await Role.findById(roleId);
+    if (!role) {
+      return res.status(404).json({ success: false, message: "Role not found." });
+    }
+
+    // Merge and remove duplicates
+    const existingPermissions = role.permissions.map(id => id.toString());
+    const newPermissions = permissionIds.filter(id => !existingPermissions.includes(id));
+    role.permissions.push(...newPermissions);
+
+    await role.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Permissions assigned successfully.",
+      data: role
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error.",
+      error: error.message
+    });
+  }
+};
+
+exports.addHospital = async (req, res) => {
+  try {
+
+    if (!req.body) {
+      return req.status(400).json({
+        status: "0", message: "Request body is empty. Please provide required field(s)"
+      })
+    }
+    const userId = req.userId;
+    console.log(`kya id aayi ${userId}`);
+    const { hospital_code, hospital_name, working_hours_start,
+      working_hours_end, contact_number, email, website, saturday_policy, timezone, address, description } = req.body;
+
+    if (!hospital_code || hospital_code.trim() === "") {
+      return res.status(400).json({ status: "0", message: "Hospital code is required" });
+    }
+    if (!hospital_name || hospital_name.trim() === "") {
+      return res.status(400).json({ status: "0", message: "Hospital name is required" });
+    }
+    if (!contact_number || contact_number.trim() === "") {
+      return res.status(400).json({ status: "0", message: "Hospital contact number is required" });
+    }
+    if (!email || email.trim() === "") {
+      return res.status(400).json({ status: "0", message: "Hospital email is required" });
+    }
+
+    if (!address || address.trim() === "") {
+      return res.status(400).json({ status: "0", message: "Hospital address is required" });
+    }
+
+    if (saturday_policy && !["all", "alternate", "1st_3rd", "none"].includes(saturday_policy)) {
+      return res.status(400).json({ status: "0", message: "Invalid saturday policy" });
+    }
+
+    const logoPath = req.file ? `/uploads/hospital_logos/${req.file.filename}` : null;
+
+    const existingHospital = await Hospital.findOne({ $or: [{ hospital_code }, { hospital_name }], });
+    if (existingHospital) {
+      if (req.file) {
+        const filePath = path.join(__dirname, '..', 'uploads', 'hospital_logos', req.file.filename);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      }
+      return res.status(400).json({
+        success: false,
+        message: `Hospital with same ${existingHospital.hospital_code === hospital_code ? 'hospital_code' : 'hospital_name'} already exists.`,
+      });
+    }
+
+    const hospital = new Hospital({
+      hospital_code,
+      hospital_name,
+      contact_number,
+      email,
+      website,
+      logo: logoPath,
+      working_hours: {
+        start: working_hours_start,
+        end: working_hours_end
+      },
+      saturday_policy,
+      timezone,
+      address,
+      description,
+      createdBy: userId,
+      isActive: true,
+    });
+
+    await hospital.save();
+
+    return res.status(200).json({ success: true, message: "Hospital created successfully", data: hospital });
+  } catch (error) {
+    console.error("Hospital creation error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+
+}
+
+exports.getAllHospitals = async (req, res) => {
+  try {
+    let { page = 1, limit = 10 } = req.query;
+
+    page = parseInt(page);
+    limit = parseInt(limit);
+
+    const skip = (page - 1) * limit;
+
+    const totalHospital = await Hospital.countDocuments();
+    let getHospital = await Hospital.find().skip().limit().sort({ createdAt: -1 })
+
+    if (!getHospital.length) {
+      return res.status(404).json({
+        status: "0",
+        message: "No hospital found",
+      });
+    }
+    const baseUrl = process.env.BASE_URL;
+    getHospital = getHospital.map(prescription => {
+      return {
+        ...prescription._doc,
+        logo: prescription.logo
+          ? `${baseUrl}${prescription.logo}`
+          : null
+      };
+    });
+    return res.status(200).json({
+      status: "1",
+      message: "Records fetched successfully",
+      currentPage: page,
+      totalPages: Math.ceil(totalHospital / limit),
+      totalRecords: totalHospital,
+      data: getHospital,
+    });
+
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.addDepartment = async (req, res) => {
+  try {
+
+    if (!req.body) {
+
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty. Please provide required filed(s)"
+      })
+
+    }
+    const createdBy = req.userId;
+    const { department_name, department_description, head_of_department_doc_id, hospital_id } = req.body;
+
+    if (!department_name || department_name.trim() === "") {
+      return res.status(400).json({
+        status: "0",
+        message: "Department name is required"
+      });
+    }
+
+    if (!hospital_id) {
+      return res.status(400).json({
+        status: "0",
+        message: "Hospital ID is required"
+      });
+    }
+
+    const existDepartment = await Department.findOne({
+      $or: [{ department_name }],
+    })
+
+    if (existDepartment) {
+      return res.status(400).json({
+        status: "0",
+        message: `Department with same name already exists.`,
+      })
+    }
+
+    const department_code = await getUniqueCode('DEPT', 'department')
+    const newDepartment = new Department({
+      department_code,
+      department_name,
+      department_description,
+      hospital_id,
+      head_of_department: head_of_department_doc_id,
+      createdBy
+    })
+
+    await newDepartment.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: "Department created successfully"
+    })
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.getAllDepartment = async (req, res) => {
+  try {
+    let { page = 1, limit = 10 } = req.query;
+    page = parseInt(page);
+    limit = parseInt(limit);
+
+    const skip = (page - 1) * limit;
+
+    const totalDepartments = await Department.countDocuments();
+
+    const getDepartments = await Department.find().populate("head_of_department", "name")
+      .skip(skip)
+      .limit(limit);
+
+    if (!getDepartments.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "No departments found",
+      });
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Records fetched successfully",
+      currentPage: page,
+      totalPages: Math.ceil(totalDepartments / limit),
+      totalRecords: totalDepartments,
+      data: getDepartments,
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message,
+    });
+  }
+};
+
+
+exports.addMedicineCategory = async (req, res) => {
+  try {
+
+
+    const createdBy = req.userId;
+    const { cata_code, category_name, category_description, hospital_id } = req.body;
+
+    const exitsMedicineCata = await MedicineCategory.findOne({
+      $or: [{ cata_code }, { category_name }]
+    });
+
+    if (exitsMedicineCata) {
+      return res.status(400).json({
+        status: "0",
+        message: `Medicine Category with same ${exitsMedicineCata.cata_code === cata_code ? 'cata_code' : 'category_name'} already exists.`,
+      })
+    }
+
+    const newMedicineCata = new MedicineCategory({
+      cata_code,
+      category_name,
+      exitsMedicineCata,
+      category_description,
+      createdBy,
+      hospital_id
+
+    });
+
+    await newMedicineCata.save();
+    return res.status(200).json({
+      status: "1",
+      message: "Medicine Category added successfully"
+    })
+
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.getMedicineCategory = async (req, res) => {
+  try {
+
+    const getMedicineCata = await MedicineCategory.find();
+
+    if (!getMedicineCata.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Medicine category not found"
+      });
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Medicine Category found successfully",
+      data: getMedicineCata
+    })
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.addMedicine = async (req, res) => {
+
+  try {
+
+    const createdBy = req.userId;
+
+    const { medicine_code, medicine_name, medicine_description, medicine_category_id, hospital_id } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(medicine_category_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid category id"
+      })
+    }
+
+    const exitsCategory = await MedicineCategory.findById(medicine_category_id);
+    if (!exitsCategory) {
+      return res.status(400).json({
+        status: "0",
+        message: "Medicine Category not found"
+      })
+    }
+
+    const extisMedicine = await Medicine.findOne({
+      $or: [{ medicine_code }, { medicine_name }]
+    });
+
+    if (extisMedicine) {
+      return res.status(400).json({
+        status: "0",
+        message: `Medicine Category with same ${extisMedicine.medicine_code === medicine_code ? 'medicine_code' : 'medicine_name'} already exists.`,
+      })
+    }
+
+    const newMedicine = new Medicine({
+      medicine_code,
+      medicine_name,
+      medicine_description,
+      medicine_category_id,
+      hospital_id,
+      createdBy
+    })
+
+    await newMedicine.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: "Medicine added successfully"
+    })
+
+
+
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+
+}
+
+exports.getMedicineBasedOnCategory = async (req, res) => {
+  try {
+
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty.Please provide required fields."
+      })
+    }
+    const { category_id } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(category_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid category id"
+      })
+    }
+    const exitsCategory = await MedicineCategory.findById(category_id);
+
+    if (!exitsCategory) {
+      return res.status(400).json({
+        status: "0",
+        message: "Medicine Category not found"
+      })
+    }
+
+    const findMedicine = await Medicine.find({ medicine_category_id: category_id });
+
+    if (!findMedicine.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Medicine not found on this category"
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Medicine found successfully",
+      data: findMedicine
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.addGVRReports = async (req, res) => {
+  try {
+
+    const createdBy = req.userId;
+
+    const { code, parameter_name, normal_range, global_range, unit } = req.body;
+
+    const exitsGVR = await GVRReports.findOne({
+      $or: [{ code }, { parameter_name }]
+    });
+
+    if (exitsGVR) {
+      return res.status(400).json({
+        status: "0",
+        message: `GVR with same ${exitsGVR.code === code ? 'code' : 'parameter_name'} already exists.`,
+      })
+    }
+
+    const newGVR = new GVRReports({
+      code,
+      parameter_name,
+      normal_range,
+      global_range,
+      unit,
+      createdBy
+    })
+
+    await newGVR.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: "GVR record save successfuly"
+    })
+
+
+  } catch (error) {
+
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.getGVRReports = async (req, res) => {
+  try {
+
+    const findGvrRecords = await GVRReports.find();
+
+    if (!findGvrRecords.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "GVR records not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "GVR not found",
+      data: findGvrRecords
+    })
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+exports.addDoctorSlot = async (req, res) => {
+  try {
+    const createdBy = req.userId;
+    const {
+      hospital_id,
+      doctor_id,
+      day_of_week,
+      available_from,
+      available_to,
+      slot_duration,
+      appointment_type,
+      location
+    } = req.body;
+
+    // ---------- Required field validation ----------
+    const requiredFields = {
+      hospital_id,
+      doctor_id,
+      day_of_week,
+      available_from,
+      available_to,
+      slot_duration,
+      appointment_type,
+      location
+    };
+
+    for (let [key, value] of Object.entries(requiredFields)) {
+      if (!value || (Array.isArray(value) && value.length === 0)) {
+        return res.status(400).json({
+          status: "0",
+          message: `${key} is required`
+        });
+      }
+    }
+
+    // ---------- ID Validation ----------
+    if (!mongoose.Types.ObjectId.isValid(hospital_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Hospital id format invalid"
+      });
+    }
+    if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Doctor id format invalid"
+      });
+    }
+
+    // ---------- Hospital & Doctor Check ----------
+    const exitsHospital = await Hospital.findById(hospital_id);
+    if (!exitsHospital) {
+      return res.status(400).json({
+        status: "0",
+        message: "Hospital not found"
+      });
+    }
+
+    const exitsDoctor = await User.findOne({ _id: doctor_id, role: "doctor" });
+    if (!exitsDoctor) {
+      return res.status(400).json({
+        status: "0",
+        message: "Doctor not found"
+      });
+    }
+
+    // ---------- Day validation ----------
+    const validDays = [
+      "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    ];
+    const days = Array.isArray(day_of_week) ? day_of_week : [day_of_week];
+
+    for (let d of days) {
+      if (!validDays.includes(d)) {
+        return res.status(400).json({
+          status: "0",
+          message: `Invalid day_of_week value: ${d}. Allowed: ${validDays.join(", ")}`
+        });
+      }
+    }
+
+    // ---------- Time Validation ----------
+    const fromTime = moment(available_from, ["h:mm A"]);
+    const toTime = moment(available_to, ["h:mm A"]);
+
+    if (!fromTime.isValid() || !toTime.isValid()) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid time format. Use hh:mm AM/PM"
+      });
+    }
+
+    if (fromTime.isSameOrAfter(toTime)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Available From time must be earlier than Available To time"
+      });
+    }
+
+    // ---------- Slot Duration ----------
+    if (isNaN(slot_duration) || slot_duration <= 0) {
+      return res.status(400).json({
+        status: "0",
+        message: "slot_duration must be a positive number (in minutes)"
+      });
+    }
+
+    // ---------- Appointment Type ----------
+    const validTypes = ["virtual", "in-person", "both"];
+    if (!validTypes.includes(appointment_type)) {
+      return res.status(400).json({
+        status: "0",
+        message: `Invalid appointment_type. Allowed: ${validTypes.join(", ")}`
+      });
+    }
+
+    // ---------- Helper: convert time to minutes ----------
+    function toMinutes(timeStr) {
+      const m = moment(timeStr, ["h:mm A"]);
+      return m.hours() * 60 + m.minutes();
+    }
+    const newFrom = toMinutes(available_from);
+    const newTo = toMinutes(available_to);
+
+    // ---------- Overlap Check (per day) ----------
+    for (let d of days) {
+      const existingSlots = await DoctorSchedule.find({ doctor_id, day_of_week: d });
+
+      for (let slot of existingSlots) {
+        const slotFrom = toMinutes(slot.available_from);
+        const slotTo = toMinutes(slot.available_to);
+
+        // ✅ Exact same slot
+        if (slotFrom === newFrom && slotTo === newTo) {
+          return res.status(400).json({
+            status: "0",
+            message: `This exact slot already exists for ${d}`
+          });
+        }
+
+        // ✅ Overlapping slot
+        if (!(newTo <= slotFrom || newFrom >= slotTo)) {
+          return res.status(400).json({
+            status: "0",
+            message: `Slot overlaps with existing slot on ${d} (${slot.available_from} - ${slot.available_to})`
+          });
+        }
+      }
+    }
+
+    // ---------- Save Slot ----------
+    const schedule_code = await getNextCode();
+
+    const newSlot = new DoctorSchedule({
+      schedule_code,
+      hospital_id,
+      doctor_id,
+      day_of_week: days,
+      available_from,
+      available_to,
+      slot_duration,
+      appointment_type,
+      location,
+      createdBy
+    });
+
+    await newSlot.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: "Doctor slot added successfully"
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    });
+  }
+};
+
+exports.getDoctorSlots = async (req, res) => {
+  try {
+    const { doctor_id } = req.body;
+
+    let query = {}; 
+
+    if (doctor_id) {
+      // check valid ObjectId
+      if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
+        return res.status(400).json({
+          status: "0",
+          message: "Invalid Doctor ID"
+        });
+      }
+
+      const existsUser = await User.findById(doctor_id);
+
+      if (!existsUser) {
+        return res.status(400).json({
+          status: "0",
+          message: "Doctor id invalid"
+        });
+      }
+
+      if (existsUser.role === 'doctor') {
+        // ✅ sirf is doctor ke slots
+        query = { doctor_id };
+      } 
+      // else role doctor nahi hai → query empty rakhenge → sabhi doctors ke slots
+    }
+
+    const findSlots = await DoctorSchedule.find(query)
+      .populate({
+        path: "doctor_id",
+        select: "name email phone role qualification specialization consultationPrice appointmentPrice department",
+        populate: [
+          { path: "specialization", select: "name" },
+          { path: "qualification", select: "name" },
+          { path: "department", select: "department_name" }
+        ]
+      })
+      .populate("hospital_id", "hospital_name")
+      .sort({ createdAt: -1 });
+
+    if (!findSlots.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Doctor Slot not found",
+      });
+    }
+
+    const transformedAppointments = findSlots.map(app => {
+      const doctor = app.doctor_id;
+      return {
+        ...app.toObject(),
+        doctor_id: {
+          ...doctor.toObject(),
+          specialization: doctor.specialization?.map(s => s.name) || [],
+          qualification: doctor.qualification?.map(q => q.name) || [],
+          department: doctor.department?.name || null
+        }
+      };
+    });
+
+    return res.status(200).json({
+      status: "1",
+      message: "Slot fetched successfully",
+      data: transformedAppointments
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    });
+  }
+};
+
+
+
+// exports.addDoctorSlot = async (req, res) => {
+//   try {
+
+//     const createdBy = req.userId;
+//     const { hospital_id, doctor_id, day_of_week, available_from, available_to, slot_duration, appointment_type, location } = req.body;
+
+//     const existDocSlot = await DoctorSchedule.findOne({
+//       doctor_id,
+//       day_of_week: { $in: day_of_week }, 
+//       available_from: { $lt: available_to }, 
+//       available_to: { $gt: available_from }  
+//     });
+
+
+
+//     if (existDocSlot) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "This doctor slot already assign"
+//       })
+//     }
+
+//     const schedule_code = await getNextCode();
+
+//     const newSlot = new DoctorSchedule({
+//       schedule_code,
+//       hospital_id,
+//       doctor_id,
+//       day_of_week,
+//       available_from,
+//       available_to,
+//       slot_duration,
+//       appointment_type,
+//       location,
+//       createdBy
+//     })
+
+//     await newSlot.save();
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Doctor slot added successfully"
+//     })
+
+//   } catch (error) {
+//     return res.status(500).json({
+//       status: "0",
+//       message: error.message
+//     })
+//   }
+// }
+
+// exports.getDoctorSlots = async (req, res) => {
+
+//   try {
+
+//     let doco
+//     const { doctor_id } = req.body;
+
+//     if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Invalid Doctor ID"
+//       })
+//     }
+
+//     const exitsUser = await User.findById(doctor_id);
+
+//     if (!exitsUser) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Doctor id invalid"
+//       })
+//     }
+//     if (exitsUser.role !== 'doctor') {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "User is not a doctor"
+//       });
+//     }
+
+//     const findSlots = await DoctorSchedule.find().populate({
+//                 path: "doctor_id",
+//                 select: "name email phone role qualification specialization consultationPrice appointmentPrice department",
+//                 populate: [
+//                     { path: "specialization", select: "name" },
+//                     { path: "qualification", select: "name" },
+//                     { path: "department", select: "department_name" }
+//                 ]
+//             }).populate(
+//               "hospital_id","hospital_name"
+//             ).sort({createdAt:-1});
+
+         
+
+//     if (!findSlots.length) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Doctor Slot not found",
+
+//       })
+//     }
+
+//       const transformedAppointments = findSlots.map(app => {
+//             const doctor = app.doctor_id;
+//             return {
+//                 ...app.toObject(),
+//                 doctor_id: {
+//                     ...doctor.toObject(),
+//                     specialization: doctor.specialization?.map(s => s.name) || [],
+//                     qualification: doctor.qualification?.map(q => q.name) || [],
+//                     department: doctor.department?.name || null
+//                 }
+//             };
+//         });
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Slot fetched successfully",
+//       data: transformedAppointments
+//     })
+
+//   } catch (error) {
+//     return res.status(500).json({
+//       status: "0",
+//       message: error.message
+//     })
+//   }
+
+// }
+
+exports.getAllDoctorPatients = async (req, res) => {
+  try {
+
+    const { doctor_id } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid Doctor Id"
+      })
+    }
+
+    const findPatients = await User.find({ doctor_id: doctor_id });
+
+    if (!findPatients.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Patient not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Patient records found successfully",
+      data: findPatients
+    })
+
+
+
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
+
+exports.getAllHospitalDoctor = async (req, res) => {
+  try {
+
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is emplty.Please provide require fields"
+      })
+    }
+    const { hospital_id } = req.body;
+
+    if (!hospital_id || !mongoose.Types.ObjectId.isValid(hospital_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid or missing Hospital ID",
+      });
+    }
+
+    const existsHospital = await Hospital.findById(hospital_id);
+    if (!existsHospital) {
+      return res.status(404).json({
+        status: "0",
+        message: "Hospital not found",
+      });
+    }
+
+    const doctors = await User.find({
+      hospital_id: hospital_id,
+      role: "doctor",
+      isActive: true,
+    }).select('-password -__v');
+
+    if (!doctors) {
+      return res.status(400).json({
+        status: "0",
+        message: "Doctors not found",
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Doctors fetched successfully",
+      data: doctors,
+    });
+  } catch (error) {
+    console.error("Error fetching doctors:", error);
+    return res.status(500).json({
+      status: "0",
+      message: "Internal server error",
+    });
+  }
+};
+exports.getAllDoctorList = async (req, res) => {
+  try {
+    const doctors = await User.find({
+      role: "doctor",
+      isActive: true
+    })
+      .select('-password -__v')
+      .populate({ path: 'hospital_id', select: 'hospital_name' })
+      .populate({ path: 'qualification', select: 'name' })
+      .populate({ path: 'specialization', select: 'name' })
+      .populate({ path: 'createdBy', select: 'name' })
+      .populate({ path: 'department', select: 'department_name' })
+      .populate({ path: 'updatedBy', select: 'name' });
+
+
+    if (!doctors || doctors.length === 0) {
+      return res.status(400).json({
+        status: "0",
+        message: "Doctors not found",
+      });
+    }
+
+    // Map certificate path to full URL
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const doctorsWithImageUrl = doctors.map(doc => ({
+      ...doc._doc,
+      certificate: doc.certificate ? `${baseUrl}${doc.certificate}` : null,
+      qualification: doc.qualification.map(q => q.name),
+      specialization: doc.specialization.map(s => s.name),
+      // department: doc.department ? doc.department.name : null
+    }));
+
+    return res.status(200).json({
+      status: "1",
+      message: "Doctors fetch successfully",
+      data: doctorsWithImageUrl
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    });
+  }
+};
+exports.getDoctorBasedOnPatient = async (req, res) => {
+
+  try {
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty.Please provide require field(s)"
+      })
+    }
+
+    const { patient_id } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(patient_id)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Patient id not found"
+      })
+    }
+
+    const exitsPatient = await User.findById(patient_id);
+
+    if (!exitsPatient) {
+      return res.status(400).json({
+        status: "0",
+        message: "Patient not found"
+      })
+    }
+
+    if (!exitsPatient.doctor_id) {
+      return res.status(400).json({
+        status: "0",
+        message: "No doctor assigned to this patient"
+      });
+    }
+
+    const findDoctor = await User.findById(exitsPatient.doctor_id);
+
+    if (!findDoctor) {
+      return res.status(400).json({
+        status: "0",
+        message: "Doctor not assigned"
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Doctor fetch successfully",
+      ...findDoctor.toObject()
+    })
+
+  } catch (error) {
+    return res.status(500).json(
+      {
+        status: "0",
+        message: error.message
+      }
+    )
+  }
+
+}
+
+exports.addQualification = async (req, res) => {
+  try {
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty.Please provide required field(s)"
+      })
+    }
+    const { name, abbreviation, description } = req.body;
+    const createdBy = req.userId;
+
+    if (!name || name.trim() === "") {
+      return res.status(400).json({ status: 0, message: "Qualification name is required" });
+    }
+
+    const existing = await Qualification.findOne({ name: { $regex: new RegExp("^" + name + "$", "i") } });
+    if (existing) {
+      return res.status(400).json({ status: 0, message: "Qualification already exists" });
+    }
+
+
+    const qualification_code = await getUniqueCode('QUAL', 'qualification')
+
+    const newQualification = new Qualification({
+      qualification_code,
+      name: name.trim(),
+      abbreviation,
+      description,
+      createdBy,
+      updatedBy: createdBy
+    });
+
+    await newQualification.save();
+
+    return res.status(200).json({
+      status: 1,
+      message: "Qualification created successfully",
+      data: newQualification
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: 0, message: error.message });
+  }
+};
+
+exports.getAllQualification = async (req, res) => {
+  try {
+    // const { isActive } = req.query; 
+
+    // let filter = {};
+    // if (isActive !== undefined) {
+    //   filter.isActive = isActive === "true";
+    // }
+
+    const qualifications = await Qualification.find()
+      .sort({ createdAt: -1 })
+      .lean();
+    if (!qualifications.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Data not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: 1,
+      message: "Qualifications fetched successfully",
+      count: qualifications.length,
+      data: qualifications
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: 0, message: error.message });
+  }
+};
+exports.getActiveQualification = async (req, res) => {
+  try {
+    const { isActive } = req.query;
+
+    let filter = {};
+    if (isActive !== undefined) {
+      filter.isActive = isActive === "true";
+    }
+
+    const qualifications = await Qualification.find(filter)
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (!qualifications.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Data not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: 1,
+      message: "Qualifications fetched successfully",
+      count: qualifications.length,
+      data: qualifications
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: 0, message: error.message });
+  }
+};
+
+exports.addSpecialization = async (req, res) => {
+  try {
+    const { name, description, department } = req.body;
+    const createdBy = req.userId;
+
+
+    if (!name || name.trim() === "") {
+      return res.status(400).json({ status: 0, message: "Specialization name is required" });
+    }
+    if (!department) {
+      return res.status(400).json({ status: 0, message: "Department is required" });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(department)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid department id format"
+      })
+    }
+
+    const existing = await Specialization.findOne({
+      name: { $regex: new RegExp("^" + name + "$", "i") },
+      department
+    });
+
+    if (existing) {
+      return res.status(400).json({ status: 0, message: "Specialization already exists in this department" });
+    }
+
+    const newSpecialization = new Specialization({
+      name: name.trim(),
+      description,
+      department,
+      createdBy,
+      updatedBy: createdBy
+    });
+
+    await newSpecialization.save();
+
+    return res.status(200).json({
+      status: 1,
+      message: "Specialization created successfully",
+      data: newSpecialization
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: 0, message: error.message });
+  }
+};
+
+exports.getAllSpecializations = async (req, res) => {
+  try {
+    // const { isActive, department } = req.query; 
+
+    // let filter = {};
+
+    // if (isActive !== undefined) {
+    //   filter.isActive = isActive === "true";
+    // }
+
+    // if (department) {
+    //   filter.department = department;
+    // }
+
+    const specializations = await Specialization.find()
+      .populate("department", "department_name") // only include department name
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (!specializations.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Data not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: 1,
+      message: "Specializations fetched successfully",
+      count: specializations.length,
+      data: specializations
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: 0, message: error.message });
+  }
+};
+exports.getAllActiveSpecializations = async (req, res) => {
+  try {
+    const { isActive, department } = req.query;
+    let filter = {};
+    if (isActive !== undefined) {
+      filter.isActive = isActive === "true";
+    }
+
+    if (department) {
+      filter.department = department;
+    }
+
+    const specializations = await Specialization.find(filter)
+      .populate("department", "department_name")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (!specializations.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Data not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: 1,
+      message: "Specializations fetched successfully",
+      count: specializations.length,
+      data: specializations
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: 0, message: error.message });
+  }
+};
+
+exports.getAllNures = async (req, res) => {
+  try {
+    const nurses = await User.find({ role: "nurse" })
+      .select("-password")
+      .populate("qualification", "name")
+      .populate("department","department_name")
+      .populate("hospital_id","hospital_name")
+      .sort({ createdAt: -1 });
+
+    if (!nurses.length) {
+      return res.status(400).json({
+        status: "0",
+        message: "Nurse not found"
+      });
+    }
+
+    const baseUrl = `${req.protocol}://${req.get("host")}`;
+
+    const nursesWithFullPath = nurses.map(nurse => ({
+      ...nurse._doc,
+      certificate: nurse.certificate ? `${baseUrl}${nurse.certificate}` : null,
+      qualification: nurse.qualification.map(q => q.name) // array of qualification names
+    }));
+
+    return res.status(200).json({
+      status: "1",
+      message: "Nurse fetch successfully",
+      data: nursesWithFullPath
+    });
+
+  } catch (error) {
+    return res.status(400).json({
+      status: "0",
+      message: error.message
+    });
+  }
+};
+
+
+
+
+
+

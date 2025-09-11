@@ -1,0 +1,72 @@
+const express=require('express');
+const router=express.Router();
+const user_controller = require('../controller/user_contoller')
+const {verifyToken,checkPermission}=require('../middleware/verify_auth_permission')
+const upload=require('../middleware/doctor_file_upload')
+const nurseupload=require('../middleware/nurse_file_upload_middleware')
+
+
+router.route('/login').post(user_controller.login).all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method,Use POST only, not ${req.method}`
+    })
+});
+router.route('/registration').post(verifyToken,checkPermission('full_access'),upload.single('certificate'),user_controller.registration)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method.Use POST only, not ${req.method}`
+    })
+});
+router.route("/add-patient").post(verifyToken,checkPermission('full_access','add_patient'),user_controller.registration)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method.Use POST only,not ${req.method}`
+    })
+});
+router.route('/showSlotBasedonDoctor')
+.post(verifyToken,checkPermission('book_appointment',''),user_controller.showSlotBasedonDoctor)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+          message:`Invalid request method.Use POST only, not ${req.method}`
+    })
+})
+
+router.route('/getAllPatientAppointment')
+.get(verifyToken,checkPermission('book_appointment','full_access'),user_controller.getAllPatientAppointment)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use GET only, not ${req.method}`
+    })
+})
+router.route('/checkbookAppointmentForPatient')
+.post(verifyToken,checkPermission('book_appointment'),user_controller.checkbookAppointmentForPatient)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/getPatientDoctorAndHospitalDoctors')
+.get(verifyToken,checkPermission('book_appointment','view_patients'),user_controller.getPatientDoctorAndHospitalDoctors)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use GET only, not ${req.method}`
+    })
+})
+router.route('/getConsultedDoctorsWithLastAppointment')
+.post(verifyToken,checkPermission('book_appointment','view_patients'),user_controller.getConsultedDoctorsWithLastAppointment)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+
+
+module.exports = router;
