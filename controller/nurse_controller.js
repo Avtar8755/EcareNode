@@ -343,7 +343,6 @@ exports.bookAppoinmentForPatient = async (req, res) => {
         })
     }
 }
-
 exports.getAllDoctorAppoinment = async (req, res) => {
     try {
         const { doctor_id, appointmentDate, page = 1, limit = 10 } = req.body || {};
@@ -372,8 +371,8 @@ exports.getAllDoctorAppoinment = async (req, res) => {
                     { path: "department", select: "name" },
                 ],
             })
-            .populate("patient_id", "name email phone")
-            .sort({ appointmentDate: -1 })
+            .populate("patient_id", "name email phone code")
+            .sort({ createdAt: -1 })
             .skip(skip)
             .limit(parseInt(limit));
 
@@ -389,18 +388,31 @@ exports.getAllDoctorAppoinment = async (req, res) => {
             });
         }
 
-        const transformedAppointments = validAppointments.map((app) => {
-            const doctor = app.doctor_id;
-            return {
-                ...app.toObject(),
-                doctor_id: {
-                    ...doctor.toObject(),
-                    specialization: doctor.specialization?.map((s) => s.name) || [],
-                    qualification: doctor.qualification?.map((q) => q.name) || [],
-                    department: doctor.department?.name || null,
-                },
-            };
-        });
+        // 🔹 Add lastVisitDate for each patient
+        const transformedAppointments = await Promise.all(
+            validAppointments.map(async (app) => {
+                const doctor = app.doctor_id;
+
+                // Find patient's last visit (excluding current appointment)
+                const lastVisit = await BookAppoinment.findOne({
+                    patient_id: app.patient_id._id,
+                    _id: { $ne: app._id }, // exclude current record
+                })
+                    .sort({ appointmentDate: -1 })
+                    .select("appointmentDate");
+
+                return {
+                    ...app.toObject(),
+                    doctor_id: {
+                        ...doctor.toObject(),
+                        specialization: doctor.specialization?.map((s) => s.name) || [],
+                        qualification: doctor.qualification?.map((q) => q.name) || [],
+                        department: doctor.department?.name || null,
+                    },
+                    lastVisitDate: lastVisit ? lastVisit.appointmentDate : null,
+                };
+            })
+        );
 
         return res.status(200).json({
             status: "1",
@@ -418,6 +430,86 @@ exports.getAllDoctorAppoinment = async (req, res) => {
         });
     }
 };
+
+
+// exports.getAllDoctorAppoinment = async (req, res) => {
+//     try {
+//         const { doctor_id, appointmentDate, page = 1, limit = 10 } = req.body || {};
+//         let filter = {};
+
+//         if (doctor_id && mongoose.Types.ObjectId.isValid(doctor_id)) {
+//             filter.doctor_id = doctor_id;
+//         }
+
+//         if (appointmentDate) {
+//             filter.appointmentDate = appointmentDate;
+//         }
+
+//         const skip = (parseInt(page) - 1) * parseInt(limit);
+
+//         const totalAppointments = await BookAppoinment.countDocuments(filter);
+
+//         const fetchAllAppointments = await BookAppoinment.find(filter)
+//             .populate({
+//                 path: "doctor_id",
+//                 select:
+//                     "name email phone role qualification specialization consultationPrice appointmentPrice department",
+//                 populate: [
+//                     { path: "specialization", select: "name" },
+//                     { path: "qualification", select: "name" },
+//                     { path: "department", select: "name" },
+//                 ],
+//             })
+//             .populate("patient_id", "name email phone code")
+//             .sort({ createdAt: -1 })
+//             .skip(skip)
+//             .limit(parseInt(limit));
+
+//         const validAppointments = fetchAllAppointments.filter(
+//             (app) => app.doctor_id && app.doctor_id._id
+//         );
+
+//         if (validAppointments.length === 0) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message:
+//                     "No valid appointments found. Doctor does not exist in User table.",
+//             });
+//         }
+
+//         const transformedAppointments = validAppointments.map((app) => {
+//             const doctor = app.doctor_id;
+//             return {
+//                 ...app.toObject(),
+//                 doctor_id: {
+//                     ...doctor.toObject(),
+//                     specialization: doctor.specialization?.map((s) => s.name) || [],
+//                     qualification: doctor.qualification?.map((q) => q.name) || [],
+//                     department: doctor.department?.name || null,
+//                 },
+//             };
+//         });
+
+//         return res.status(200).json({
+//             status: "1",
+//             message: "Appointment(s) fetched successfully",
+//             totalCount: totalAppointments,
+//             page: parseInt(page),
+//             limit: parseInt(limit),
+//             totalPages: Math.ceil(totalAppointments / limit),
+//             data: transformedAppointments,
+//         });
+//     } catch (error) {
+//         return res.status(500).json({
+//             status: "0",
+//             message: error.message,
+//         });
+//     }
+// };
+
+
+
+
 
 // exports.getAllDoctorAppoinment = async (req, res) => {
 //     try {
@@ -780,6 +872,17 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
                 message: "This patient does not belong to the provided appointment"
             });
         }
+        const existingPrescription = await AppointmentPrescription.findOne({ appointmentId: appointmentId });
+        if (existingPrescription) {
+            if (req.file) {
+                fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+            }
+            return res.status(400).json({
+                status: "0",
+                message: "Prescription already uploaded for this appointment"
+            });
+        }
+
 
         // Prescription save
         const prescriptionImage = req.file ? `/uploads/prescriptions/${req.file.filename}` : null;

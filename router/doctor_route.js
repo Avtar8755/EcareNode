@@ -52,7 +52,7 @@ router.route('/getDoctorsByDate')
     })
 })
 router.route('/getAppoinmentBasedOnPatient')
-.post(verifyToken,checkPermission('view_patients'),doctor_controller.getAppoinmentBasedOnPatient)
+.post(verifyToken,checkPermission('view_patients','view_prescription'),doctor_controller.getAppoinmentBasedOnPatient)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",

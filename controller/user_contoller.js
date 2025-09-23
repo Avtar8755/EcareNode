@@ -431,7 +431,7 @@ exports.getAllPatientAppointment = async (req, res) => {
     const limitNumber = parseInt(limit) || 10;
     const skip = (pageNumber - 1) * limitNumber;
 
-    let filter = {};
+    let filter = { patient_id: id };
     if (appointmentDate) {
       filter.appointmentDate = appointmentDate;
     }

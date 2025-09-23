@@ -520,6 +520,12 @@ exports.addGVRReports = async (req, res) => {
     const createdBy = req.userId;
 
     const { code, parameter_name, normal_range, global_range, unit } = req.body;
+    if (!code) return res.status(400).json({ error: 'Code is required' });
+    if (!parameter_name) return res.status(400).json({ error: 'Parameter Name is required' });
+    if (!normal_range) return res.status(400).json({ error: 'Normal Range is required' });
+    if (!global_range) return res.status(400).json({ error: 'Global Range is required' });
+    if (!unit) return res.status(400).json({ error: 'Unit is required' });
+
 
     const exitsGVR = await GVRReports.findOne({
       $or: [{ code }, { parameter_name }]
@@ -768,7 +774,7 @@ exports.getDoctorSlots = async (req, res) => {
   try {
     const { doctor_id } = req.body;
 
-    let query = {}; 
+    let query = {};
 
     if (doctor_id) {
       // check valid ObjectId
@@ -791,7 +797,7 @@ exports.getDoctorSlots = async (req, res) => {
       if (existsUser.role === 'doctor') {
         // ✅ sirf is doctor ke slots
         query = { doctor_id };
-      } 
+      }
       // else role doctor nahi hai → query empty rakhenge → sabhi doctors ke slots
     }
 
@@ -937,7 +943,7 @@ exports.getDoctorSlots = async (req, res) => {
 //               "hospital_id","hospital_name"
 //             ).sort({createdAt:-1});
 
-         
+
 
 //     if (!findSlots.length) {
 //       return res.status(400).json({
@@ -1406,8 +1412,8 @@ exports.getAllNures = async (req, res) => {
     const nurses = await User.find({ role: "nurse" })
       .select("-password")
       .populate("qualification", "name")
-      .populate("department","department_name")
-      .populate("hospital_id","hospital_name")
+      .populate("department", "department_name")
+      .populate("hospital_id", "hospital_name")
       .sort({ createdAt: -1 });
 
     if (!nurses.length) {

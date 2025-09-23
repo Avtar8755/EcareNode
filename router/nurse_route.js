@@ -58,7 +58,7 @@ router.route('/getHealthReports')
     })
 
     router.route('/uploadAppointmentPrescriptionForPatient')
-    .post(verifyToken,checkPermission('view_patients'),uploadPrescription.single('prescriptionImage'),nurse_controller.uploadAppointmentPrescriptionForPatient)
+    .post(verifyToken,checkPermission('view_patients','view_prescription'),uploadPrescription.single('prescriptionImage'),nurse_controller.uploadAppointmentPrescriptionForPatient)
     .all((req,res)=>{
         return res.status(400).json({
             status:"0",

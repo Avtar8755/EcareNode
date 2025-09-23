@@ -510,9 +510,12 @@ exports.getAppoinmentBasedOnPatient = async (req, res) => {
                 message: "Patient not found"
             })
         }
-        
 
-        const allAppointment = await BookAppoinment.find({ patient_id: patientId, doctor_id: doctorId }).lean().sort({ appointmentDate: -1 });
+
+        const allAppointment = await BookAppoinment.find({ patient_id: patientId, doctor_id: doctorId })
+        .populate("doctor_id")
+        .populate("patient_id")
+        .lean().sort({ appointmentDate: -1 });
 
         if (!allAppointment.length) {
             return res.status(400).json({

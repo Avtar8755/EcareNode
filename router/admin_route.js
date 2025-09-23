@@ -91,7 +91,7 @@ router.route('/addDoctorSlot').post(verifyToken, checkPermission('full_access'),
       message: `Invalid request method.Use POST only, not ${req.method}`
     })
   });
-router.route('/getDoctorSlots').post(verifyToken, checkPermission('full_access'), adminController.getDoctorSlots)
+router.route('/getDoctorSlots').post(verifyToken, checkPermission('full_access','view_patients'), adminController.getDoctorSlots)
   .all((req, res) => {
     res.status(400).json({
       status: "0",
