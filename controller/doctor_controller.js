@@ -545,3 +545,68 @@ exports.getAppoinmentBasedOnPatient = async (req, res) => {
 }
 
 
+exports.getDoctorPayments = async (req, res) => {
+  try {
+    const doctorId = req.userId;
+    console.log(`${doctorId}`)
+
+    
+    const doctor = await User.findOne({ _id: doctorId, role: "doctor" });
+    if (!doctor) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Doctor not found or not a doctor" });
+    }
+
+    // 🔹 Fetch all completed appointments for this doctor
+    const appointments = await BookAppoinment.find({
+      doctor_id: doctorId,
+      status: "Completed",
+    });
+
+    // 🔹 Total till now
+    const totalTillNow = appointments.length * (doctor.appointmentPrice || 0);
+
+    // 🔹 Current date ka total
+    const today = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
+    const todayAppointments = appointments.filter(
+      (appt) => appt.appointmentDate === today
+    );
+    const todayTotal = todayAppointments.length * (doctor.appointmentPrice || 0);
+
+    // 🔹 Datewise aggregation
+    const datewiseMap = {};
+    appointments.forEach((appt) => {
+      const date = appt.appointmentDate; // already YYYY-MM-DD format hai
+      if (!datewiseMap[date]) {
+        datewiseMap[date] = 0;
+      }
+      datewiseMap[date] += doctor.appointmentPrice || 0;
+    });
+
+    const datewiseSummary = Object.entries(datewiseMap).map(([date, total]) => ({
+      date,
+      totalPayment: total,
+    }));
+
+    res.status(200).json({
+      success: true,
+      doctorId,
+      doctorName: doctor.name,
+      appointment_fees: doctor.appointmentPrice || 0,
+      totalTillNow,
+      today: {
+        date: today,
+        appointments: todayAppointments.length,
+        totalPayment: todayTotal,
+      },
+      datewiseSummary,
+    });
+  } catch (error) {
+    console.error("Error in getDoctorPayments:", error);
+    res.status(500).json({ success: false, message: "Server Error" });
+  }
+};
+
+
+

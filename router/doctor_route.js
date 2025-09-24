@@ -59,6 +59,14 @@ router.route('/getAppoinmentBasedOnPatient')
         message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
+router.route('/getDoctorPaymentDetails')
+.get(verifyToken,checkPermission('write_prescription'),doctor_controller.getDoctorPayments)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use GET only, not ${req.method}`
+    })
+})
 
 
 module.exports = router;
