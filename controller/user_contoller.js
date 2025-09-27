@@ -294,7 +294,7 @@ exports.registration = async (req, res) => {
     }
 
 
-    res.status(200).json({ success: true, message: "User registered successfully", id: newUser._id });
+    res.status(200).json({ success: true, message: "User registered successfully", id: newUser._id,data:newUser });
 
 
   } catch (error) {

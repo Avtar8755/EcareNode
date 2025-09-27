@@ -639,26 +639,22 @@ exports.getDoctorPayments = async (req, res) => {
                 .json({ success: false, message: "Doctor not found or not a doctor" });
         }
 
-        // 🔹 Fetch all completed appointments for this doctor
         const appointments = await BookAppoinment.find({
             doctor_id: doctorId,
             status: "Completed",
         });
 
-        // 🔹 Total till now
         const totalTillNow = appointments.length * (doctor.appointmentPrice || 0);
 
-        // 🔹 Current date ka total
         const today = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
         const todayAppointments = appointments.filter(
             (appt) => appt.appointmentDate === today
         );
         const todayTotal = todayAppointments.length * (doctor.appointmentPrice || 0);
 
-        // 🔹 Datewise aggregation
         const datewiseMap = {};
         appointments.forEach((appt) => {
-            const date = appt.appointmentDate; // already YYYY-MM-DD format hai
+            const date = appt.appointmentDate;
             if (!datewiseMap[date]) {
                 datewiseMap[date] = 0;
             }

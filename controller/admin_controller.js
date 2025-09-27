@@ -285,7 +285,8 @@ exports.addDepartment = async (req, res) => {
 
     return res.status(200).json({
       status: "1",
-      message: "Department created successfully"
+      message: "Department created successfully",
+      data:newDepartment
     })
   } catch (error) {
     return res.status(500).json({
