@@ -26,7 +26,7 @@ router.route('/addMedicineToPrescription').post(
 });
 
 router.route('/getPrescriptionHeaderBasedOnPatient')
-.post(verifyToken,checkPermission('view_prescription'),doctor_controller.getPrescriptionHeaderBasedOnPatient)
+.post(verifyToken,checkPermission('view_prescription','full_access'),doctor_controller.getPrescriptionHeaderBasedOnPatient)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
@@ -52,7 +52,7 @@ router.route('/getDoctorsByDate')
     })
 })
 router.route('/getAppoinmentBasedOnPatient')
-.post(verifyToken,checkPermission('view_patients','view_prescription'),doctor_controller.getAppoinmentBasedOnPatient)
+.post(verifyToken,checkPermission('view_patients','view_prescription','full_access'),doctor_controller.getAppoinmentBasedOnPatient)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
@@ -65,6 +65,14 @@ router.route('/getDoctorPaymentDetails')
     res.status(400).json({
         status:"0",
         message:`Invalid request method. Use GET only, not ${req.method}`
+    })
+})
+router.route('/addPaymentFromAppointment')
+.post(verifyToken,checkPermission('view_patients','view_prescription','full_access'),doctor_controller.addPaymentFromAppointment)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
 

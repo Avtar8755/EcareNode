@@ -119,7 +119,7 @@ exports.addHospital = async (req, res) => {
     const userId = req.userId;
     console.log(`kya id aayi ${userId}`);
     const { hospital_code, hospital_name, working_hours_start,
-      working_hours_end, contact_number, email, website, saturday_policy, timezone, address, description } = req.body;
+      working_hours_end, contact_number, email, website, timezone, address, description } = req.body;
 
     if (!hospital_code || hospital_code.trim() === "") {
       return res.status(400).json({ status: "0", message: "Hospital code is required" });
@@ -138,9 +138,9 @@ exports.addHospital = async (req, res) => {
       return res.status(400).json({ status: "0", message: "Hospital address is required" });
     }
 
-    if (saturday_policy && !["all", "alternate", "1st_3rd", "none"].includes(saturday_policy)) {
-      return res.status(400).json({ status: "0", message: "Invalid saturday policy" });
-    }
+    // if (saturday_policy && !["all", "alternate", "1st_3rd", "none"].includes(saturday_policy)) {
+    //   return res.status(400).json({ status: "0", message: "Invalid saturday policy" });
+    // }
 
     const logoPath = req.file ? `/uploads/hospital_logos/${req.file.filename}` : null;
 
@@ -169,7 +169,7 @@ exports.addHospital = async (req, res) => {
         start: working_hours_start,
         end: working_hours_end
       },
-      saturday_policy,
+     // saturday_policy,
       timezone,
       address,
       description,

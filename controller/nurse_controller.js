@@ -8,6 +8,7 @@ const BookAppoinment = require('../models/doctor/appoinments_model')
 const moment = require('moment-timezone')
 const AppointmentPrescription = require('../models/patient_nurse/appointment_prescription_model')
 const DoctorLeave = require('../models/doctor/doctor_leave')
+const DoctorSchedule = require('../models/admin/doctor_slot')
 const fs = require("fs");
 const path = require("path");
 
@@ -45,9 +46,94 @@ async function getUniqueCode(prefix, counterName) {
     const paddedNumber = String(counter.seq).padStart(6, "0");
     return `${prefix}-${paddedNumber}`;
 }
+
+// exports.addHealthReports = async (req, res) => {
+//     try {
+//         if (!req.body) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Request body is empty. Please provide required field(s)."
+//             });
+//         }
+
+//         const createdBy = req.userId;
+//         let { patient_id, parameter_id, patient_range } = req.body;
+//         let doctor_id = null;
+
+//         const loggedInUser = await User.findById(createdBy);
+
+//         if (!loggedInUser) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Invalid user"
+//             });
+//         }
+
+//         if (loggedInUser.role === "patient") {
+//             patient_id = createdBy;
+//             doctor_id = loggedInUser.doctor_id || null;
+//             //doctor_id = loggedInUser.doctor_id;
+//         }
+//         else if (!patient_id) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "patient_id is required"
+//             });
+//         }
+
+//         if (!mongoose.Types.ObjectId.isValid(patient_id)) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Invalid patient_id format"
+//             });
+//         }
+
+//         if (!mongoose.Types.ObjectId.isValid(parameter_id)) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Invalid parameter_id format"
+//             });
+//         }
+
+//         const patient = await User.findOne({ _id: patient_id, role: 'patient' });
+//         if (!patient) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Patient not found or invalid role"
+//             });
+//         }
+
+//         const health_code = await getNextCode();
+
+//         const health_metric = new HealthMetric({
+//             health_code,
+//             parameter_id,
+//             patient_id,
+//             nurse_id: loggedInUser.role === "nurse" ? createdBy : null,
+//             doctor_id: doctor_id || null,
+//             patient_range,
+//             createdBy
+//         });
+
+//         await health_metric.save();
+
+//         return res.status(200).json({
+//             status: "1",
+//             message: "Health metric added successfully"
+//         });
+
+//     } catch (error) {
+//         return res.status(500).json({
+//             status: "0",
+//             message: error.message
+//         });
+//     }
+// };
+
+
 exports.addHealthReports = async (req, res) => {
     try {
-        if (!req.body) {
+        if (!req.body || !req.body.vitals) {
             return res.status(400).json({
                 status: "0",
                 message: "Request body is empty. Please provide required field(s)."
@@ -55,11 +141,11 @@ exports.addHealthReports = async (req, res) => {
         }
 
         const createdBy = req.userId;
-        let { patient_id, parameter_id, patient_range } = req.body;
+        const { patient_id, vitals } = req.body;
         let doctor_id = null;
+        let finalPatientId = patient_id;
 
         const loggedInUser = await User.findById(createdBy);
-
         if (!loggedInUser) {
             return res.status(400).json({
                 status: "0",
@@ -68,32 +154,23 @@ exports.addHealthReports = async (req, res) => {
         }
 
         if (loggedInUser.role === "patient") {
-            patient_id = createdBy;
+            finalPatientId = createdBy;
             doctor_id = loggedInUser.doctor_id || null;
-            //doctor_id = loggedInUser.doctor_id;
-        }
-        else if (!patient_id) {
+        } else if (!finalPatientId) {
             return res.status(400).json({
                 status: "0",
-                message: "patient_id is required"
+                message: "patientId is required"
             });
         }
 
-        if (!mongoose.Types.ObjectId.isValid(patient_id)) {
+        if (!mongoose.Types.ObjectId.isValid(finalPatientId)) {
             return res.status(400).json({
                 status: "0",
-                message: "Invalid patient_id format"
+                message: "Invalid patientId format"
             });
         }
 
-        if (!mongoose.Types.ObjectId.isValid(parameter_id)) {
-            return res.status(400).json({
-                status: "0",
-                message: "Invalid parameter_id format"
-            });
-        }
-
-        const patient = await User.findOne({ _id: patient_id, role: 'patient' });
+        const patient = await User.findOne({ _id: finalPatientId, role: "patient" });
         if (!patient) {
             return res.status(400).json({
                 status: "0",
@@ -101,23 +178,38 @@ exports.addHealthReports = async (req, res) => {
             });
         }
 
-        const health_code = await getNextCode();
+        // Vitals insert
+        let healthMetrics = [];
+        for (const vital of vitals) {
+            if (!mongoose.Types.ObjectId.isValid(vital.parameter_id)) {
+                return res.status(400).json({
+                    status: "0",
+                    message: `Invalid parameter_id format for ${vital.parameter_id}`
+                });
+            }
 
-        const health_metric = new HealthMetric({
-            health_code,
-            parameter_id,
-            patient_id,
-            nurse_id: loggedInUser.role === "nurse" ? createdBy : null,
-            doctor_id: doctor_id || null,
-            patient_range,
-            createdBy
-        });
+            const health_code = await getNextCode();
 
-        await health_metric.save();
+            const metric = new HealthMetric({
+                health_code,
+                parameter_id: vital.parameter_id,
+                patient_id: finalPatientId,
+                nurse_id: loggedInUser.role === "nurse" ? createdBy : null,
+                doctor_id: doctor_id || null,
+                patient_range: vital.patient_range,
+                createdBy
+            });
+
+            healthMetrics.push(metric);
+        }
+
+        // Bulk save
+        await HealthMetric.insertMany(healthMetrics);
 
         return res.status(200).json({
             status: "1",
-            message: "Health metric added successfully"
+            message: "Health metrics added successfully",
+            data: healthMetrics
         });
 
     } catch (error) {
@@ -149,7 +241,7 @@ exports.getHealthReports = async (req, res) => {
             patient_id: patient_id
         }).populate({ path: 'nurse_id', select: 'name department' })
             .populate({ path: 'doctor_id', select: 'name department' })
-            .populate({ path: 'parameter_id', select: 'parameter_name global_range normal_range' })
+            .populate({ path: 'parameter_id', select: 'parameter_name global_range normal_range' }).sort({health_code:-1})
 
         if (health_reports.length === 0) {
             return res.status(400).json({
@@ -283,22 +375,17 @@ exports.bookAppoinmentForPatient = async (req, res) => {
         }
 
         const createdBy = req.userId;
-        const { doctor_id, patient_id, timeSlot, appointmentDate, status, appointment_type, reason } = req.body;
+        const { doctor_id, patient_number, timeSlot, appointmentDate, status, appointment_type, reason } = req.body;
         if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
             return res.status(400).json({
                 status: "0",
                 message: "Invalid doctor id format"
             })
         }
-        if (!mongoose.Types.ObjectId.isValid(patient_id)) {
-            return res.status(400).json({
-                status: "0",
-                message: "Invalid patient id format"
-            })
-        }
+
 
         const checkDoctor = await User.findOne({ _id: doctor_id, role: 'doctor' });
-        const checkPatient = await User.findOne({ _id: patient_id, role: 'patient' });
+        const checkPatient = await User.findOne({ phone: patient_number, role: 'patient' });
 
         if (!checkDoctor) {
             return res.status(400).json({
@@ -307,7 +394,6 @@ exports.bookAppoinmentForPatient = async (req, res) => {
             })
         }
 
-
         if (!checkPatient) {
             return res.status(400).json({
                 status: "0",
@@ -315,11 +401,47 @@ exports.bookAppoinmentForPatient = async (req, res) => {
             })
         }
 
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const apptDate = new Date(appointmentDate);
+
+        if (apptDate < today) {
+            return res.status(400).json({
+                status: "0",
+                message: "Appointment date cannot be in the past",
+            });
+        }
+        const dayName = moment(appointmentDate).tz("Asia/Kolkata").format("dddd");
+        const doctorSchedule = await DoctorSchedule.findOne({
+            doctor_id,
+            day_of_week: dayName,
+        });
+
+        if (!doctorSchedule) {
+            return res.status(400).json({
+                status: "0",
+                message: `Doctor is not available on ${appointmentDate}`,
+            });
+        }
+
+        const existingAppointment = await BookAppoinment.findOne({
+            patient_id: checkPatient._id,
+            appointmentDate: appointmentDate,
+        });
+
+        if (existingAppointment) {
+            return res.status(400).json({
+                status: "0",
+                message: "Patient already has an appointment on this date"
+            });
+        }
+
         let code = await getAppoinmentNextCode();
 
         const newAppoinment = new BookAppoinment({
             doctor_id,
-            patient_id,
+            patient_id: checkPatient._id,
             timeSlot,
             code,
             appointmentDate,
@@ -332,7 +454,7 @@ exports.bookAppoinmentForPatient = async (req, res) => {
         await newAppoinment.save();
 
         return res.status(200).json({
-            status: "0",
+            status: "1",
             message: "Appointment book schdule successfully"
         })
 
@@ -371,7 +493,7 @@ exports.getAllDoctorAppoinment = async (req, res) => {
                     { path: "department", select: "name" },
                 ],
             })
-            .populate("patient_id", "name email phone code")
+            .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(parseInt(limit));
@@ -812,6 +934,7 @@ exports.updateAppointmentStatus = async (req, res) => {
         });
     }
 };
+
 exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
     try {
         if (!req.body) {
@@ -823,68 +946,63 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
 
         const { appointmentId, patientId, nextScheduleDate } = req.body;
 
-
         if (!mongoose.Types.ObjectId.isValid(appointmentId)) {
-            return res.status(400).json({
-                status: "0",
-                message: "Invalid Appointment ID"
-            });
+            return res.status(400).json({ status: "0", message: "Invalid Appointment ID" });
         }
         if (!mongoose.Types.ObjectId.isValid(patientId)) {
-            if (req.file) {
-                fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
-            }
-            return res.status(400).json({
-                status: "0",
-                message: "Invalid Patient ID"
-            });
+            if (req.file) fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+            return res.status(400).json({ status: "0", message: "Invalid Patient ID" });
         }
 
-        const checkPatient = await User.findOne({ _id: patientId, role: "patient" });
-        if (!checkPatient) {
-            if (req.file) {
-                fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
-            }
-            return res.status(400).json({
-                status: "0",
-                message: "Patient not found"
-            });
+        const patient = await User.findOne({ _id: patientId, role: "patient" });
+        if (!patient) {
+            if (req.file) fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+            return res.status(400).json({ status: "0", message: "Patient not found" });
         }
 
         const oldAppointment = await BookAppoinment.findById(appointmentId);
         if (!oldAppointment) {
-            return res.status(404).json({
-                status: "0",
-                message: "Appointment not found"
-            });
+            return res.status(404).json({ status: "0", message: "Appointment not found" });
         }
 
-        if (oldAppointment.status !== "Completed") {
+        if (oldAppointment.status !== "Confirmed") {
             return res.status(400).json({
                 status: "0",
-                message: "Prescription can only be uploaded for completed appointments"
+                message: "Prescription can only be uploaded for confirmed appointments"
             });
         }
-
         if (String(oldAppointment.patient_id) !== String(patientId)) {
-            return res.status(400).json({
-                status: "0",
-                message: "This patient does not belong to the provided appointment"
-            });
+            return res.status(400).json({ status: "0", message: "This patient does not belong to the provided appointment" });
         }
-        const existingPrescription = await AppointmentPrescription.findOne({ appointmentId: appointmentId });
+
+        const existingPrescription = await AppointmentPrescription.findOne({ appointmentId });
         if (existingPrescription) {
-            if (req.file) {
-                fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
-            }
-            return res.status(400).json({
-                status: "0",
-                message: "Prescription already uploaded for this appointment"
-            });
+            if (req.file) fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+            return res.status(400).json({ status: "0", message: "Prescription already uploaded for this appointment" });
+        }
+
+        if (!nextScheduleDate || nextScheduleDate.trim() === "") {
+            return res.status(400).json({ status: "0", message: "nextScheduleDate is required" });
+        }
+
+        const parsedDate = moment(nextScheduleDate, "YYYY-MM-DD").format("YYYY-MM-DD");
+        const today = moment().tz("Asia/Kolkata").startOf("day").format("YYYY-MM-DD");
+        if (parsedDate <= today) {
+            return res.status(400).json({ status: "0", message: "Appointment date must be in the future" });
+        }
+
+        const dayOfWeek = moment(parsedDate).format("dddd");
+        const doctorSchedule = await DoctorSchedule.findOne({
+            doctor_id: oldAppointment.doctor_id,
+            day_of_week: dayOfWeek
+        });
+
+        if (!doctorSchedule) {
+            if (req.file) fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+            return res.status(400).json({ status: "0", message: `Doctor is not available on selected date` });
         }
 
 
-        // Prescription save
         const prescriptionImage = req.file ? `/uploads/prescriptions/${req.file.filename}` : null;
         const prescriptionCode = await getUniqueCode("PDOC", "appointment_prescription");
 
@@ -898,22 +1016,9 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
         });
         await newPrescription.save();
 
-        if (!nextScheduleDate || nextScheduleDate.trim() === "") {
-            return res.status(400).json({
-                status: "0",
-                message: "nextScheduleDate is required"
-            });
-        }
-
-        const parsedDate = moment(nextScheduleDate, "YYYY-MM-DD").format("YYYY-MM-DD");
-        const today = moment().tz("Asia/Kolkata").startOf("day").format("YYYY-MM-DD");
-
-        if (parsedDate <= today) {
-            return res.status(400).json({
-                status: "0",
-                message: "Appointment date must be in the future (not today or past)"
-            });
-        }
+        oldAppointment.status = "Completed";
+        oldAppointment.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+        await oldAppointment.save();
 
         const existingAppointment = await BookAppoinment.findOne({
             patient_id: patientId,
@@ -922,14 +1027,11 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
         });
 
         if (existingAppointment) {
-            return res.status(400).json({
-                status: "0",
-                message: "Patient already has an appointment with this doctor on given date"
-            });
+            return res.status(400).json({ status: "0", message: "Patient already has an appointment with this doctor on given date" });
         }
 
+        // Create new appointment
         const nextCode = await getAppoinmentNextCode();
-
         const newAppointment = new BookAppoinment({
             code: nextCode,
             patient_id: patientId,
@@ -944,16 +1046,95 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
             createdAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
             updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss")
         });
-
         await newAppointment.save();
 
         return res.status(200).json({
             status: "1",
-            message: "Prescription uploaded & new appointment scheduled successfully",
-            data: {
-                prescription: newPrescription,
-                nextAppointment: newAppointment
+            message: "Prescription uploaded, old appointment completed & new appointment scheduled successfully",
+            data: { prescription: newPrescription, nextAppointment: newAppointment }
+        });
+
+    } catch (error) {
+        return res.status(500).json({ status: "0", message: error.message });
+    }
+};
+
+
+exports.getLastVitalsDetails = async (req, res) => {
+    try {
+        if (!req.body) {
+            return res.status(400).json({
+                status: "0",
+                message: "Request body is empty. Please provide required fields."
+            });
+        }
+
+        const { patient_id } = req.body;
+
+        if (!patient_id) {
+            return res.status(400).json({
+                status: "0",
+                message: "patient_id is required"
+            });
+        }
+
+        if (!mongoose.Types.ObjectId.isValid(patient_id)) {
+            return res.status(400).json({
+                status: "0",
+                message: "Invalid patient_id format"
+            });
+        }
+
+        // Required vitals in lowercase
+        const requiredVitals = [
+            "heart rate",
+            "blood pressure",
+            "spo2",
+            "temperature",
+            "respiratory rate",
+            "weight"
+        ];
+
+        // Initialize output
+        const vitalsData = {};
+        requiredVitals.forEach(v => vitalsData[v] = null);
+
+        // Fetch all health metrics for patient, sorted by latest first
+        const lastRecords = await HealthMetric.find({ patient_id })
+            .populate({ path: 'parameter_id', select: 'parameter_name' })
+            .sort({ createdAt: -1 })
+            .lean();
+
+        let lastAddedDate = null;
+
+        for (let record of lastRecords) {
+            const paramName = record.parameter_id?.parameter_name?.trim().toLowerCase();
+            if (paramName && requiredVitals.includes(paramName) && vitalsData[paramName] === null) {
+                vitalsData[paramName] = record.patient_range;
+                if (!lastAddedDate) lastAddedDate = record.createdAt;
             }
+
+            // Stop if all vitals have value
+            if (Object.values(vitalsData).every(v => v !== null)) break;
+        }
+
+        // Convert keys back to proper capitalization
+        const formattedVitals = {
+            "Heart Rate": vitalsData["heart rate"],
+            "Blood Pressure": vitalsData["blood pressure"],
+            "SPO2": vitalsData["spo2"],
+            "Temperature": vitalsData["temperature"],
+            "Respiratory Rate": vitalsData["respiratory rate"],
+            "Weight": vitalsData["weight"]
+        };
+
+        return res.status(200).json({
+            status: "1",
+            message: "Last vitals fetched successfully",
+        
+            ...formattedVitals,
+                lastAddedDate
+            
         });
 
     } catch (error) {
@@ -965,22 +1146,26 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
 };
 
 
+
+
+
 // exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
 //     try {
-
 //         if (!req.body) {
 //             return res.status(400).json({
 //                 status: "0",
-//                 message: "Request body must be empty.Please provide required field(s)"
-//             })
+//                 message: "Request body is empty. Please provide required field(s)"
+//             });
 //         }
+
 //         const { appointmentId, patientId, nextScheduleDate } = req.body;
+
 
 //         if (!mongoose.Types.ObjectId.isValid(appointmentId)) {
 //             return res.status(400).json({
 //                 status: "0",
 //                 message: "Invalid Appointment ID"
-//             })
+//             });
 //         }
 //         if (!mongoose.Types.ObjectId.isValid(patientId)) {
 //             if (req.file) {
@@ -989,7 +1174,7 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
 //             return res.status(400).json({
 //                 status: "0",
 //                 message: "Invalid Patient ID"
-//             })
+//             });
 //         }
 
 //         const checkPatient = await User.findOne({ _id: patientId, role: "patient" });
@@ -1003,65 +1188,126 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
 //             });
 //         }
 
-//         let doctorId = null;
-
-//         if (appointmentId) {
-//             // Agar appointmentId mila hai to verify karo
-//             const appointment = await BookAppoinment.findById(appointmentId);
-//             if (!appointment) {
-//                 if (req.file) {
-//                     fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
-//                 }
-//                 return res.status(404).json({
-//                     status: "0",
-//                     message: "Appointment not found"
-//                 });
-//             }
-
-//             if (appointment.status !== "Completed") {
-//                 if (req.file) {
-//                     fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
-//                 }
-//                 return res.status(400).json({
-//                     status: "0",
-//                     message: "Prescription can only be uploaded for completed appointments"
-//                 });
-//             }
-
-//             if (String(appointment.patient_id) !== String(patientId)) {
-//                 if (req.file) {
-//                     fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
-//                 }
-//                 return res.status(400).json({
-//                     status: "0",
-//                     message: "This patient does not belong to the provided appointment",
-//                 });
-//             }
-
-
-//             doctorId = appointment.doctor_id;
-//         } else {
-//             // Agar appointmentId nahi hai, fir doctor ko req.userId se pakdo (maan lo doctor logged in hai)
-//             doctorId = req.userId;
+//         const oldAppointment = await BookAppoinment.findById(appointmentId);
+//         if (!oldAppointment) {
+//             return res.status(404).json({
+//                 status: "0",
+//                 message: "Appointment not found"
+//             });
 //         }
 
+//         if (oldAppointment.status !== "Completed") {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Prescription can only be uploaded for completed appointments"
+//             });
+//         }
+
+//         if (String(oldAppointment.patient_id) !== String(patientId)) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "This patient does not belong to the provided appointment"
+//             });
+//         }
+//         const existingPrescription = await AppointmentPrescription.findOne({ appointmentId: appointmentId });
+//         if (existingPrescription) {
+//             if (req.file) {
+//                 fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+//             }
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Prescription already uploaded for this appointment"
+//             });
+//         }
+//         const parsedDate = moment(nextScheduleDate, "YYYY-MM-DD").format("YYYY-MM-DD");
+//         const dayOfWeek = moment(parsedDate).format("dddd"); // e.g. "Monday"
+
+//         const doctorSchedule = await DoctorSchedule.findOne({
+//             doctor_id: oldAppointment.doctor_id,
+//             day_of_week: dayOfWeek
+//         });
+
+//         if (!doctorSchedule) {
+//             if (req.file) {
+//                 fs.unlinkSync(path.join(__dirname, `../uploads/prescriptions/${req.file.filename}`));
+//             }
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: `Doctor is not available on Selected date`
+//             });
+//         }
+
+
+//         // Prescription save
 //         const prescriptionImage = req.file ? `/uploads/prescriptions/${req.file.filename}` : null;
-//         const code = await getUniqueCode('PDOC', 'appointment_prescription')
+//         const prescriptionCode = await getUniqueCode("PDOC", "appointment_prescription");
+
 //         const newPrescription = new AppointmentPrescription({
-//             code,
-//             appointmentId: appointmentId || null,
+//             code: prescriptionCode,
+//             appointmentId,
 //             patientId,
-//             doctorId,
+//             doctorId: oldAppointment.doctor_id,
 //             prescriptionImage,
 //             nextScheduleDate
 //         });
-
 //         await newPrescription.save();
+
+//         if (!nextScheduleDate || nextScheduleDate.trim() === "") {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "nextScheduleDate is required"
+//             });
+//         }
+
+
+//         const today = moment().tz("Asia/Kolkata").startOf("day").format("YYYY-MM-DD");
+
+//         if (parsedDate <= today) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Appointment date must be in the future (not today or past)"
+//             });
+//         }
+
+//         const existingAppointment = await BookAppoinment.findOne({
+//             patient_id: patientId,
+//             doctor_id: oldAppointment.doctor_id,
+//             appointmentDate: parsedDate
+//         });
+
+//         if (existingAppointment) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Patient already has an appointment with this doctor on given date"
+//             });
+//         }
+
+//         const nextCode = await getAppoinmentNextCode();
+
+//         const newAppointment = new BookAppoinment({
+//             code: nextCode,
+//             patient_id: patientId,
+//             doctor_id: oldAppointment.doctor_id,
+//             appointmentDate: parsedDate,
+//             timeSlot: oldAppointment.timeSlot,
+//             status: "Pending",
+//             appointment_type: oldAppointment.appointment_type,
+//             reason: oldAppointment.reason,
+//             createdBy: req.userId,
+//             updatedBy: req.userId,
+//             createdAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
+//             updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss")
+//         });
+
+//         await newAppointment.save();
 
 //         return res.status(200).json({
 //             status: "1",
-//             message: "Prescription uploaded successfully",
-//             data: newPrescription
+//             message: "Prescription uploaded & new appointment scheduled successfully",
+//             data: {
+//                 prescription: newPrescription,
+//                 nextAppointment: newAppointment
+//             }
 //         });
 
 //     } catch (error) {
@@ -1071,6 +1317,7 @@ exports.uploadAppointmentPrescriptionForPatient = async (req, res) => {
 //         });
 //     }
 // };
+
 
 exports.getAllPrescriptionForPatient = async (req, res) => {
     try {

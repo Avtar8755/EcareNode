@@ -37,7 +37,7 @@ router.route('/addMedicalHistory')
 })
 
 router.route('/getMedicalHistoryByPatient')
-.post(verifyToken,checkPermission('view_prescription', 'view_patients'),patient_nurseCont.getMedicalHistoryByPatient)
+.post(verifyToken,checkPermission('view_prescription', 'view_patients','full_access'),patient_nurseCont.getMedicalHistoryByPatient)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
@@ -45,7 +45,7 @@ router.route('/getMedicalHistoryByPatient')
     })
 })
 router.route('/getLapReportsBasedOnPatient')
-.post(verifyToken,checkPermission('view_prescription', 'view_patients'),patient_nurseCont.getLapReportsBasedOnPatient)
+.post(verifyToken,checkPermission('view_prescription', 'view_patients','full_access'),patient_nurseCont.getLapReportsBasedOnPatient)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",

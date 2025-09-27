@@ -8,6 +8,7 @@ const DoctorSchedule = require('../models/admin/doctor_slot')
 const BookAppoinment = require('../models/doctor/appoinments_model')
 const AppointmentPrescription = require('../models/patient_nurse/appointment_prescription_model')
 const DoctorLeave = require('../models/doctor/doctor_leave')
+const Payment = require('../models/doctor/payments_schema');
 
 
 async function getNextCode() {
@@ -401,6 +402,86 @@ exports.getDoctorsByDate = async (req, res) => {
     }
 };
 
+exports.getAppoinmentBasedOnPatient = async (req, res) => {
+    try {
+        if (!req.body) {
+            return res.status(400).json({
+                status: "0",
+                message: "Request body is empty. Please provide required field(s)"
+            });
+        }
+
+        const { patientId, doctorId } = req.body;
+
+        if (!patientId) {
+            return res.status(400).json({
+                status: "0",
+                message: "Patient ID is required"
+            });
+        }
+
+        if (!mongoose.Types.ObjectId.isValid(patientId)) {
+            return res.status(400).json({
+                status: "0",
+                message: "Invalid patient id format"
+            });
+        }
+
+        if (doctorId && !mongoose.Types.ObjectId.isValid(doctorId)) {
+            return res.status(400).json({
+                status: "0",
+                message: "Invalid doctor id format"
+            });
+        }
+
+        const exitsUser = await User.findOne({ _id: patientId, role: 'patient' });
+        if (!exitsUser) {
+            return res.status(400).json({
+                status: "0",
+                message: "Patient not found"
+            });
+        }
+
+        // Query condition banayenge
+        let query = { patient_id: patientId };
+        if (doctorId) {
+            query.doctor_id = doctorId;
+        }
+
+
+
+        const allAppointment = await BookAppoinment.find(query)
+            .populate("doctor_id")
+            .populate("patient_id")
+            .lean()
+            .sort({ appointmentDate: -1 });
+
+        if (!allAppointment.length) {
+            return res.status(400).json({
+                status: "0",
+                message: "Appointment not found"
+            });
+        }
+
+        for (let app of allAppointment) {
+            const prescription = await AppointmentPrescription.findOne({ appointmentId: app._id })
+                .select("nextScheduleDate");
+            app.nextScheduleDate = prescription ? prescription.nextScheduleDate : null;
+        }
+
+        return res.status(200).json({
+            status: "1",
+            message: "Appointment fetch successfully",
+            data: allAppointment
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            status: "0",
+            message: error.message
+        });
+    }
+};
 
 
 // exports.getDoctorsByDate = async (req, res) => {
@@ -469,144 +550,291 @@ exports.getDoctorsByDate = async (req, res) => {
 // };
 
 
-exports.getAppoinmentBasedOnPatient = async (req, res) => {
+// exports.getAppoinmentBasedOnPatient = async (req, res) => {
+//     try {
+
+//         if (!req.body) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Request body is empty.Please provide required filed(s)"
+//             })
+//         }
+//         if (!req.body.patientId) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Patient ID is required"
+//             });
+//         }
+
+
+//         const { patientId, doctorId } = req.body;
+//         //const doctorId=req.userId;
+
+//         if (!mongoose.Types.ObjectId.isValid(patientId)) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: 'Invalid patient id format'
+//             })
+//         }
+//         if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: 'Invalid doctor id format'
+//             })
+//         }
+
+//         const exitsUser = await User.findOne({ _id: patientId, role: 'patient' });
+
+//         if (!exitsUser) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Patient not found"
+//             })
+//         }
+
+
+//         const allAppointment = await BookAppoinment.find({ patient_id: patientId, doctor_id: doctorId })
+//         .populate("doctor_id")
+//         .populate("patient_id")
+//         .lean().sort({ appointmentDate: -1 });
+
+//         if (!allAppointment.length) {
+//             return res.status(400).json({
+//                 status: '0',
+//                 message: "Appoinment not found"
+//             })
+//         }
+//         for (let app of allAppointment) {
+//             const prescription = await AppointmentPrescription.findOne({ appointmentId: app._id }).select("nextScheduleDate");
+//             app.nextScheduleDate = prescription ? prescription.nextScheduleDate : null;
+//         }
+
+//         return res.status(200).json({
+//             status: "1",
+//             message: "Appoinment fetch successfully",
+//             data: allAppointment
+//         })
+
+
+
+//     } catch (error) {
+//         return res.status(500).json({
+//             status: "0",
+//             message: error.message
+//         })
+//     }
+// }
+
+
+exports.getDoctorPayments = async (req, res) => {
+    try {
+        const doctorId = req.userId;
+        console.log(`${doctorId}`)
+
+
+        const doctor = await User.findOne({ _id: doctorId, role: "doctor" });
+        if (!doctor) {
+            return res
+                .status(400)
+                .json({ success: false, message: "Doctor not found or not a doctor" });
+        }
+
+        // 🔹 Fetch all completed appointments for this doctor
+        const appointments = await BookAppoinment.find({
+            doctor_id: doctorId,
+            status: "Completed",
+        });
+
+        // 🔹 Total till now
+        const totalTillNow = appointments.length * (doctor.appointmentPrice || 0);
+
+        // 🔹 Current date ka total
+        const today = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
+        const todayAppointments = appointments.filter(
+            (appt) => appt.appointmentDate === today
+        );
+        const todayTotal = todayAppointments.length * (doctor.appointmentPrice || 0);
+
+        // 🔹 Datewise aggregation
+        const datewiseMap = {};
+        appointments.forEach((appt) => {
+            const date = appt.appointmentDate; // already YYYY-MM-DD format hai
+            if (!datewiseMap[date]) {
+                datewiseMap[date] = 0;
+            }
+            datewiseMap[date] += doctor.appointmentPrice || 0;
+        });
+
+        const datewiseSummary = Object.entries(datewiseMap).map(([date, total]) => ({
+            date,
+            totalPayment: total,
+        }));
+
+        res.status(200).json({
+            success: true,
+            doctorId,
+            doctorName: doctor.name,
+            appointment_fees: doctor.appointmentPrice || 0,
+            totalTillNow,
+            today: {
+                date: today,
+                appointments: todayAppointments.length,
+                totalPayment: todayTotal,
+            },
+            datewiseSummary,
+        });
+    } catch (error) {
+        console.error("Error in getDoctorPayments:", error);
+        res.status(500).json({ success: false, message: "Server Error" });
+    }
+};
+
+
+exports.addPaymentFromAppointment = async (req, res) => {
     try {
 
         if (!req.body) {
             return res.status(400).json({
                 status: "0",
-                message: "Request body is empty.Please provide required filed(s)"
+                message: "Request body is empty.Please provide require field(s)"
             })
         }
-        if (!req.body.patientId) {
+        const { payment_method, transaction_number, amount, patient_id, doctor_id, appointment_id } = req.body;
+
+        if (!payment_method  || !amount || !doctor_id || !patient_id || !appointment_id) {
             return res.status(400).json({
                 status: "0",
-                message: "Patient ID is required"
+                message: "Please provide payment_method, amount, patient_id, doctor_id, appointment_id"
             });
         }
 
-
-        const { patientId, doctorId } = req.body;
-        //const doctorId=req.userId;
-
-        if (!mongoose.Types.ObjectId.isValid(patientId)) {
+        const oldAppointment = await BookAppoinment.findById(appointment_id);
+        if (!oldAppointment) {
+            return res.status(404).json({ status: "0", message: "Appointment not found" });
+        }
+        if (oldAppointment.status !== "Pending") {
             return res.status(400).json({
                 status: "0",
-                message: 'Invalid patient id format'
-            })
+                message: "This appointment already has a payment"
+            });
         }
-        if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+
+        if (!mongoose.Types.ObjectId.isValid(patient_id) || !mongoose.Types.ObjectId.isValid(doctor_id)) {
             return res.status(400).json({
                 status: "0",
-                message: 'Invalid doctor id format'
+                message: "Invalid patient_id or doctor_id"
+            });
+        }
+
+        const exitsPatient = await User.findOne({_id:patient_id,role:"patient"});
+        const exitsDoctor = await User.findOne({_id:doctor_id,role:"doctor"});
+
+        if(!exitsPatient){
+            return res.status(400).json({
+                status:"0",
+                message:"Patient not found"
             })
         }
 
-        const exitsUser = await User.findOne({ _id: patientId, role: 'patient' });
+        if(!exitsDoctor){
+            return res.status(400).json({
+                status:"0",
+                message:"Doctor not found"
+            })
+        }
 
-        if (!exitsUser) {
+        const existingPayment = await Payment.findOne({ transaction_number });
+        if (existingPayment) {
             return res.status(400).json({
                 status: "0",
-                message: "Patient not found"
-            })
+                message: "Transaction number already exists"
+            });
         }
 
-
-        const allAppointment = await BookAppoinment.find({ patient_id: patientId, doctor_id: doctorId })
-        .populate("doctor_id")
-        .populate("patient_id")
-        .lean().sort({ appointmentDate: -1 });
-
-        if (!allAppointment.length) {
+        const appointmentPayment = await Payment.findOne({ appointment_id });
+        if (appointmentPayment) {
             return res.status(400).json({
-                status: '0',
-                message: "Appoinment not found"
-            })
+                status: "0",
+                message: "Payment already exists for this appointment"
+            });
         }
-        for (let app of allAppointment) {
-            const prescription = await AppointmentPrescription.findOne({ appointmentId: app._id }).select("nextScheduleDate");
-            app.nextScheduleDate = prescription ? prescription.nextScheduleDate : null;
-        }
+
+        const newPayment = new Payment({
+            payment_method,
+            transaction_number,
+            amount,
+            patient_id,
+            doctor_id,
+            appointment_id,
+
+        });
+
+        await newPayment.save();
+
+
+        oldAppointment.status = "Confirmed";
+        oldAppointment.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+        oldAppointment.updatedBy = req.userId;
+        await oldAppointment.save();
 
         return res.status(200).json({
             status: "1",
-            message: "Appoinment fetch successfully",
-            data: allAppointment
-        })
-
-
+            message: "Appointment payment successful & confirmed",
+            data: newPayment
+        });
 
     } catch (error) {
         return res.status(500).json({
             status: "0",
             message: error.message
-        })
+        });
     }
-}
-
-
-exports.getDoctorPayments = async (req, res) => {
-  try {
-    const doctorId = req.userId;
-    console.log(`${doctorId}`)
-
-    
-    const doctor = await User.findOne({ _id: doctorId, role: "doctor" });
-    if (!doctor) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Doctor not found or not a doctor" });
-    }
-
-    // 🔹 Fetch all completed appointments for this doctor
-    const appointments = await BookAppoinment.find({
-      doctor_id: doctorId,
-      status: "Completed",
-    });
-
-    // 🔹 Total till now
-    const totalTillNow = appointments.length * (doctor.appointmentPrice || 0);
-
-    // 🔹 Current date ka total
-    const today = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
-    const todayAppointments = appointments.filter(
-      (appt) => appt.appointmentDate === today
-    );
-    const todayTotal = todayAppointments.length * (doctor.appointmentPrice || 0);
-
-    // 🔹 Datewise aggregation
-    const datewiseMap = {};
-    appointments.forEach((appt) => {
-      const date = appt.appointmentDate; // already YYYY-MM-DD format hai
-      if (!datewiseMap[date]) {
-        datewiseMap[date] = 0;
-      }
-      datewiseMap[date] += doctor.appointmentPrice || 0;
-    });
-
-    const datewiseSummary = Object.entries(datewiseMap).map(([date, total]) => ({
-      date,
-      totalPayment: total,
-    }));
-
-    res.status(200).json({
-      success: true,
-      doctorId,
-      doctorName: doctor.name,
-      appointment_fees: doctor.appointmentPrice || 0,
-      totalTillNow,
-      today: {
-        date: today,
-        appointments: todayAppointments.length,
-        totalPayment: todayTotal,
-      },
-      datewiseSummary,
-    });
-  } catch (error) {
-    console.error("Error in getDoctorPayments:", error);
-    res.status(500).json({ success: false, message: "Server Error" });
-  }
 };
+
+exports.getPaymentsForDoctor = async (req, res) => {
+    try {
+        let doctor_id;
+
+        if(req.role==="doctor"){
+           doctor_id=  req.userId
+        }else{
+            doctor_id=  req.body.doctor_id
+        }
+
+        if (!doctor_id) {
+            return res.status(400).json({
+                status: "0",
+                message: "doctor_id not found"
+            });
+        }
+
+        const payments = await Payment.find({ doctor_id })
+            .populate({ path: "patient_id", select: "name email phone" })
+            .sort({ createdAt: -1 });
+
+        if (!payments || payments.length === 0) {
+            return res.status(404).json({
+                status: "0",
+                message: "No payment records found for this doctor"
+            });
+        }
+
+        return res.status(200).json({
+            status: "1",
+            message: "Payments fetched successfully",
+            data: payments
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            status: "0",
+            message: error.message
+        });
+    }
+};
+
+
+
 
 
 

@@ -316,7 +316,7 @@ exports.login = async (req, res) => {
     const user = await User.findOne({
       $or: [{ email: emailOrPhone }, { phone: emailOrPhone }]
     });
-    if (!user) return res.status(400).json({ success: false, message: 'User not found' });
+    if (!user) return res.status(400).json({ success: false, message: 'Invalid credentials' });
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ success: false, message: 'Invalid credentials' });
@@ -425,21 +425,32 @@ exports.showSlotBasedonDoctor = async (req, res) => {
 exports.getAllPatientAppointment = async (req, res) => {
   try {
     const id = req.userId;
+    const role = req.role; // JWT/middleware se set ho
     const { appointmentDate, page = 1, limit = 10 } = req.query;
 
     const pageNumber = parseInt(page) || 1;
     const limitNumber = parseInt(limit) || 10;
     const skip = (pageNumber - 1) * limitNumber;
 
-    let filter = { patient_id: id };
-    if (appointmentDate) {
-      filter.appointmentDate = appointmentDate;
+    let filter = {};
+
+    if (role === "patient") {
+      // 🔹 Patient ke liye patient_id fix hoga
+      filter.patient_id = id;
+      if (appointmentDate) {
+        filter.appointmentDate = appointmentDate;
+      }
+    } else {
+      // 🔹 Doctor/Nurse/Admin ke liye sirf date filter (optional)
+      if (appointmentDate) {
+        filter.appointmentDate = appointmentDate;
+      }
     }
 
     // total count (for pagination metadata)
     const totalAppointments = await Appointment.countDocuments(filter);
 
-    const getPatient = await Appointment.find(filter)
+    const getAppointments = await Appointment.find(filter)
       .populate({
         path: "doctor_id",
         select:
@@ -450,19 +461,19 @@ exports.getAllPatientAppointment = async (req, res) => {
           { path: "department", select: "name" },
         ],
       })
-      .populate("patient_id", "name email phone")
+      .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limitNumber);
 
-    if (!getPatient.length) {
+    if (!getAppointments.length) {
       return res.status(404).json({
         status: "0",
-        message: "Patient appointment not found",
+        message: "Appointment not found",
       });
     }
 
-    const getPatientList = getPatient.map((app) => {
+    const getAppointmentList = getAppointments.map((app) => {
       const doctor = app.doctor_id;
       return {
         ...app.toObject(),
@@ -479,12 +490,12 @@ exports.getAllPatientAppointment = async (req, res) => {
 
     return res.status(200).json({
       status: "1",
-      message: "Patient appointment(s) fetched successfully",
+      message: "Appointment(s) fetched successfully",
       total: totalAppointments,
       page: pageNumber,
       limit: limitNumber,
       totalPages: Math.ceil(totalAppointments / limitNumber),
-      data: getPatientList,
+      data: getAppointmentList,
     });
   } catch (error) {
     return res.status(500).json({
@@ -493,8 +504,6 @@ exports.getAllPatientAppointment = async (req, res) => {
     });
   }
 };
-
-
 
 // exports.getAllPatientAppointment = async (req, res) => {
 //   try {
@@ -612,7 +621,6 @@ exports.checkbookAppointmentForPatient = async (req, res) => {
   }
 };
 
-
 exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
   try {
     const patientId = req.userId;
@@ -626,21 +634,28 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
           { path: "qualification", select: "name" },
           { path: "department", select: "department_name" }
         ]
+      })
+      .populate({
+        path: "createdBy",   // मान लिया createdBy nurse store होता है
+        select: "name email role hospital_id"
       });
 
     if (!patient) {
       return res.status(404).json({ status: 0, message: "Patient not found" });
     }
 
-    if (!patient.doctor_id) {
-      return res.status(404).json({ status: 0, message: "No doctor assigned to this patient" });
+    let hospitalId;
+
+    if (patient.doctor_id) {
+      // Patient ke doctor ka hospital
+      hospitalId = patient.doctor_id.hospital_id;
+    } else if (patient.createdBy && patient.createdBy.role === "nurse") {
+      // Nurse (createdBy) ke hospital se uthao
+      hospitalId = patient.createdBy.hospital_id;
     }
 
-    const assignedDoctor = patient.doctor_id;
-    const hospitalId = assignedDoctor.hospital_id;
-
     if (!hospitalId) {
-      return res.status(404).json({ status: 0, message: "Doctor is not linked to any hospital" });
+      return res.status(404).json({ status: 0, message: "Hospital not found for this patient" });
     }
 
     const hospitalDoctors = await User.find({
@@ -664,7 +679,6 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
       status: 1,
       message: "Patient doctor and hospital doctors fetched successfully",
       data: doctorlist
-
     });
 
   } catch (err) {
@@ -672,6 +686,68 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
     return res.status(500).json({ status: 0, message: err.message });
   }
 };
+
+
+
+// exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
+//   try {
+//     const patientId = req.userId;
+
+//     const patient = await User.findOne({ _id: patientId, role: "patient", isActive: true })
+//       .populate({
+//         path: "doctor_id",
+//         select: "name email phone specialization qualification department hospital_id",
+//         populate: [
+//           { path: "specialization", select: "name" },
+//           { path: "qualification", select: "name" },
+//           { path: "department", select: "department_name" }
+//         ]
+//       });
+
+//     if (!patient) {
+//       return res.status(404).json({ status: 0, message: "Patient not found" });
+//     }
+
+//     if (!patient.doctor_id) {
+//       return res.status(404).json({ status: 0, message: "No doctor assigned to this patient" });
+//     }
+
+//     const assignedDoctor = patient.doctor_id;
+//     const hospitalId = assignedDoctor.hospital_id;
+
+//     if (!hospitalId) {
+//       return res.status(404).json({ status: 0, message: "Doctor is not linked to any hospital" });
+//     }
+
+//     const hospitalDoctors = await User.find({
+//       hospital_id: hospitalId,
+//       role: "doctor",
+//       isActive: true
+//     })
+//       .populate("specialization", "name")
+//       .populate("qualification", "name")
+//       .populate("department", "department_name")
+//       .select("name email phone specialization qualification department appointmentPrice");
+
+//     const doctorlist = hospitalDoctors.map(doc => ({
+//       ...doc.toObject(),
+//       specialization: doc.specialization?.map(s => s.name) || [],
+//       qualification: doc.qualification?.map(q => q.name) || [],
+//       department: doc.department?.department_name || null
+//     }));
+
+//     return res.status(200).json({
+//       status: 1,
+//       message: "Patient doctor and hospital doctors fetched successfully",
+//       data: doctorlist
+
+//     });
+
+//   } catch (err) {
+//     console.error(err);
+//     return res.status(500).json({ status: 0, message: err.message });
+//   }
+// };
 exports.getConsultedDoctorsWithLastAppointment = async (req, res) => {
   try {
     let patient_id;
