@@ -298,22 +298,38 @@ exports.addDepartment = async (req, res) => {
 
 exports.getAllDepartment = async (req, res) => {
   try {
-    let { page = 1, limit = 10 } = req.query;
-    page = parseInt(page);
-    limit = parseInt(limit);
+    let { page = 1, limit = 10, hospital_id } = req.body;
 
+    page = parseInt(page) || 1;
+    limit = parseInt(limit) || 10;
     const skip = (page - 1) * limit;
 
-    const totalDepartments = await Department.countDocuments();
+    let filter = {};
+    if (hospital_id) {
+      if (!mongoose.Types.ObjectId.isValid(hospital_id)) {
+        return res.status(400).json({
+          status: "0",
+          message: "Invalid hospital_id",
+        });
+      }
+      filter.hospital_id = new mongoose.Types.ObjectId(hospital_id);
+    }
 
-    const getDepartments = await Department.find().populate("head_of_department", "name")
+    // Count with filter
+    const totalDepartments = await Department.countDocuments(filter);
+
+    // Fetch with filter + pagination
+    const getDepartments = await Department.find(filter)
+      .populate("head_of_department", "name").populate("hospital_id","hospital_name")
       .skip(skip)
       .limit(limit);
 
     if (!getDepartments.length) {
-      return res.status(400).json({
+      return res.status(404).json({
         status: "0",
-        message: "No departments found",
+        message: hospital_id
+          ? "No departments found for this hospital"
+          : "No departments found",
       });
     }
 
@@ -325,7 +341,6 @@ exports.getAllDepartment = async (req, res) => {
       totalRecords: totalDepartments,
       data: getDepartments,
     });
-
   } catch (error) {
     return res.status(500).json({
       status: "0",
@@ -333,6 +348,47 @@ exports.getAllDepartment = async (req, res) => {
     });
   }
 };
+
+
+
+
+// exports.getAllDepartment = async (req, res) => {
+//   try {
+//     let { page = 1, limit = 10 } = req.query;
+//     page = parseInt(page);
+//     limit = parseInt(limit);
+
+//     const skip = (page - 1) * limit;
+
+//     const totalDepartments = await Department.countDocuments();
+
+//     const getDepartments = await Department.find().populate("head_of_department", "name")
+//       .skip(skip)
+//       .limit(limit);
+
+//     if (!getDepartments.length) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "No departments found",
+//       });
+//     }
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Records fetched successfully",
+//       currentPage: page,
+//       totalPages: Math.ceil(totalDepartments / limit),
+//       totalRecords: totalDepartments,
+//       data: getDepartments,
+//     });
+
+//   } catch (error) {
+//     return res.status(500).json({
+//       status: "0",
+//       message: error.message,
+//     });
+//   }
+// };
 
 
 exports.addMedicineCategory = async (req, res) => {
@@ -771,6 +827,105 @@ exports.addDoctorSlot = async (req, res) => {
   }
 };
 
+exports.editDoctorSlot = async (req, res) => {
+  try {
+    const updatedBy = req.userId;
+    const { slotId, day_of_week, available_from, available_to, slot_duration, appointment_type } = req.body;
+
+    if (!slotId || !mongoose.Types.ObjectId.isValid(slotId)) {
+      return res.status(400).json({ status: "0", message: "Invalid or missing slot ID" });
+    }
+
+    const slot = await DoctorSchedule.findById(slotId);
+    if (!slot) return res.status(404).json({ status: "0", message: "Slot not found" });
+
+    // ---------- Required field validation ----------
+    const requiredFields = { day_of_week, available_from, available_to, slot_duration, appointment_type };
+    for (let [key, value] of Object.entries(requiredFields)) {
+      if (!value || (Array.isArray(value) && value.length === 0)) {
+        return res.status(400).json({ status: "0", message: `${key} is required` });
+      }
+    }
+
+    // ---------- Day validation ----------
+    const validDays = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+    const days = Array.isArray(day_of_week) ? day_of_week : [day_of_week];
+    for (let d of days) {
+      if (!validDays.includes(d)) {
+        return res.status(400).json({ status: "0", message: `Invalid day_of_week value: ${d}` });
+      }
+    }
+
+    // ---------- Time validation ----------
+    const fromTime = moment(available_from, ["h:mm A"]);
+    const toTime = moment(available_to, ["h:mm A"]);
+    if (!fromTime.isValid() || !toTime.isValid()) {
+      return res.status(400).json({ status: "0", message: "Invalid time format. Use hh:mm AM/PM" });
+    }
+    if (fromTime.isSameOrAfter(toTime)) {
+      return res.status(400).json({ status: "0", message: "Available From must be earlier than Available To" });
+    }
+
+    // ---------- Slot duration ----------
+    if (isNaN(slot_duration) || slot_duration <= 0) {
+      return res.status(400).json({ status: "0", message: "slot_duration must be a positive number" });
+    }
+
+    // ---------- Appointment type ----------
+    const validTypes = ["virtual","in-person","both"];
+    if (!validTypes.includes(appointment_type)) {
+      return res.status(400).json({ status: "0", message: "Invalid appointment_type" });
+    }
+
+    // ---------- Helper: convert time to minutes ----------
+    function toMinutes(timeStr) {
+      const m = moment(timeStr, ["h:mm A"]);
+      return m.hours() * 60 + m.minutes();
+    }
+    const newFrom = toMinutes(available_from);
+    const newTo = toMinutes(available_to);
+
+    // ---------- Overlap check ----------
+    for (let d of days) {
+      const existingSlots = await DoctorSchedule.find({
+        doctor_id: slot.doctor_id,
+        day_of_week: d,
+        _id: { $ne: slotId } // exclude current slot
+      });
+
+      for (let s of existingSlots) {
+        const slotFrom = toMinutes(s.available_from);
+        const slotTo = toMinutes(s.available_to);
+
+        if (slotFrom === newFrom && slotTo === newTo) {
+          return res.status(400).json({ status: "0", message: `This exact slot already exists for ${d}` });
+        }
+
+        if (!(newTo <= slotFrom || newFrom >= slotTo)) {
+          return res.status(400).json({ status: "0", message: `Slot overlaps with existing slot on ${d} (${s.available_from} - ${s.available_to})` });
+        }
+      }
+    }
+
+    // ---------- Update only allowed fields ----------
+    slot.day_of_week = days;
+    slot.available_from = available_from;
+    slot.available_to = available_to;
+    slot.slot_duration = slot_duration;
+    slot.appointment_type = appointment_type;
+    slot.updatedBy = updatedBy;
+    slot.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+
+    await slot.save();
+
+    return res.status(200).json({ status: "1", message: "Doctor slot updated successfully", data: slot });
+
+  } catch (error) {
+    return res.status(500).json({ status: "0", message: error.message });
+  }
+};
+
+
 exports.getDoctorSlots = async (req, res) => {
   try {
     const { doctor_id } = req.body;
@@ -796,10 +951,8 @@ exports.getDoctorSlots = async (req, res) => {
       }
 
       if (existsUser.role === 'doctor') {
-        // ✅ sirf is doctor ke slots
         query = { doctor_id };
       }
-      // else role doctor nahi hai → query empty rakhenge → sabhi doctors ke slots
     }
 
     const findSlots = await DoctorSchedule.find(query)
@@ -848,8 +1001,6 @@ exports.getDoctorSlots = async (req, res) => {
     });
   }
 };
-
-
 
 // exports.addDoctorSlot = async (req, res) => {
 //   try {
@@ -1050,7 +1201,12 @@ exports.getAllHospitalDoctor = async (req, res) => {
       hospital_id: hospital_id,
       role: "doctor",
       isActive: true,
-    }).select('-password -__v');
+    }).select('-password -__v').populate({ path: 'hospital_id', select: 'hospital_name' })
+      .populate({ path: 'qualification', select: 'name' })
+      .populate({ path: 'specialization', select: 'name' })
+      .populate({ path: 'createdBy', select: 'name' })
+      .populate({ path: 'department', select: 'department_name' })
+      .populate({ path: 'updatedBy', select: 'name' });
 
     if (!doctors) {
       return res.status(400).json({
@@ -1059,10 +1215,19 @@ exports.getAllHospitalDoctor = async (req, res) => {
       })
     }
 
+     const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const doctorsWithImageUrl = doctors.map(doc => ({
+      ...doc._doc,
+      certificate: doc.certificate ? `${baseUrl}${doc.certificate}` : null,
+      qualification: doc.qualification.map(q => q.name),
+      specialization: doc.specialization.map(s => s.name),
+      // department: doc.department ? doc.department.name : null
+    }));
+
     return res.status(200).json({
       status: "1",
       message: "Doctors fetched successfully",
-      data: doctors,
+      data: doctorsWithImageUrl,
     });
   } catch (error) {
     console.error("Error fetching doctors:", error);
@@ -1074,6 +1239,9 @@ exports.getAllHospitalDoctor = async (req, res) => {
 };
 exports.getAllDoctorList = async (req, res) => {
   try {
+
+
+
     const doctors = await User.find({
       role: "doctor",
       isActive: true
@@ -1410,7 +1578,14 @@ exports.getAllActiveSpecializations = async (req, res) => {
 
 exports.getAllNures = async (req, res) => {
   try {
-    const nurses = await User.find({ role: "nurse" })
+    const { hospital_id } = req.body; 
+    let query = { role: "nurse" };
+
+    if (hospital_id) {
+      query.hospital_id = hospital_id; 
+    }
+
+    const nurses = await User.find(query)
       .select("-password")
       .populate("qualification", "name")
       .populate("department", "department_name")
@@ -1429,7 +1604,7 @@ exports.getAllNures = async (req, res) => {
     const nursesWithFullPath = nurses.map(nurse => ({
       ...nurse._doc,
       certificate: nurse.certificate ? `${baseUrl}${nurse.certificate}` : null,
-      qualification: nurse.qualification.map(q => q.name) // array of qualification names
+      qualification: nurse.qualification.map(q => q.name)
     }));
 
     return res.status(200).json({
@@ -1439,12 +1614,51 @@ exports.getAllNures = async (req, res) => {
     });
 
   } catch (error) {
-    return res.status(400).json({
+    return res.status(500).json({
       status: "0",
       message: error.message
     });
   }
 };
+
+
+// exports.getAllNures = async (req, res) => {
+//   try {
+//     const nurses = await User.find({ role: "nurse" })
+//       .select("-password")
+//       .populate("qualification", "name")
+//       .populate("department", "department_name")
+//       .populate("hospital_id", "hospital_name")
+//       .sort({ createdAt: -1 });
+
+//     if (!nurses.length) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Nurse not found"
+//       });
+//     }
+
+//     const baseUrl = `${req.protocol}://${req.get("host")}`;
+
+//     const nursesWithFullPath = nurses.map(nurse => ({
+//       ...nurse._doc,
+//       certificate: nurse.certificate ? `${baseUrl}${nurse.certificate}` : null,
+//       qualification: nurse.qualification.map(q => q.name) // array of qualification names
+//     }));
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Nurse fetch successfully",
+//       data: nursesWithFullPath
+//     });
+
+//   } catch (error) {
+//     return res.status(400).json({
+//       status: "0",
+//       message: error.message
+//     });
+//   }
+// };
 
 
 

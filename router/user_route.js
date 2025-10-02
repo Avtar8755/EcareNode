@@ -67,6 +67,23 @@ router.route('/getConsultedDoctorsWithLastAppointment')
         message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
+router.route('/fetchPatientDetails')
+.post(verifyToken,checkPermission('book_appointment','view_patients'),user_controller.fetchPatientDetails)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/editDoctorProfile')
+.post(verifyToken,checkPermission('full_access'),user_controller.editDoctorProfile)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+
 
 
 module.exports = router;

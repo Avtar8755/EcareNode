@@ -10,6 +10,7 @@ const moment = require('moment-timezone')
 const Qualification = require("../models/admin/qualification_model");
 const Specialization = require("../models/admin/specialization_model");
 const Department = require("../models/admin/department_model");
+const { findOne } = require('../models/doctor/prescription_parent_model');
 
 function normalizeIds(input) {
   let ids = input;
@@ -117,7 +118,7 @@ exports.registration = async (req, res) => {
       if (!code || code.trim() === "") {
         return res.status(400).json({ status: "0", message: "Doctor code is required" });
       }
-       const existingNurse = await User.findOne({ code: code.trim() });
+      const existingNurse = await User.findOne({ code: code.trim() });
       if (existingNurse) {
         return res.status(400).json({ status: "0", message: "Code already exists" });
       }
@@ -183,7 +184,7 @@ exports.registration = async (req, res) => {
       if (!relation) {
         return res.status(400).json({ status: "0", message: "Patient relation is required" });
       }
-     
+
     }
 
 
@@ -265,7 +266,7 @@ exports.registration = async (req, res) => {
       createdBy,
       // Nurse
       experience: role === "nurse" ? experience : undefined,
-      address: address?address:undefined,
+      address: address ? address : undefined,
 
       // Patient
       doctor_id: doctor_id ? doctor_id : undefined,//role === "patient" ? doctor_id : undefined,
@@ -294,7 +295,7 @@ exports.registration = async (req, res) => {
     }
 
 
-    res.status(200).json({ success: true, message: "User registered successfully", id: newUser._id,data:newUser });
+    res.status(200).json({ success: true, message: "User registered successfully", id: newUser._id, data: newUser });
 
 
   } catch (error) {
@@ -347,6 +348,69 @@ exports.login = async (req, res) => {
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };
+
+exports.editDoctorProfile = async (req, res) => {
+  try {
+
+
+    if (!req.body) {
+      return res.status(400).json({ status: "0", message: "Request body is empty. Please provide required field(s)." });
+    }
+
+    const { doctorId, qualification, specialist, appointmentPrice, consultationPrice, phone } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+      return res.status(400).json({ success: false, message: "Invalid doctor ID" });
+    }
+
+    const doctor = await User.findOne({ _id: doctorId, role: 'doctor' });
+    if (!doctor || doctor.role !== "doctor") {
+      return res.status(404).json({ success: false, message: "Doctor not found" });
+    }
+
+    if (phone) {
+      if (phone !== doctor.phone) {
+        const existingPhone = await User.findOne({ phone });
+        if (existingPhone) {
+          return res.status(400).json({ success: false, message: "Phone number already registered" });
+        }
+        doctor.phone = phone;
+      }
+    }
+
+
+    if (qualification && qualification.length > 0) {
+      const qualificationIds = normalizeIds(qualification);
+      const validQualifications = await Qualification.find({ _id: { $in: qualificationIds } });
+      if (validQualifications.length !== qualificationIds.length) {
+        return res.status(400).json({ success: false, message: "Some qualification(s) not found" });
+      }
+      doctor.qualification = qualificationIds;
+    }
+
+    if (specialist && specialist.length > 0) {
+      const specializationIds = normalizeIds(specialist);
+      const validSpecializations = await Specialization.find({ _id: { $in: specializationIds } });
+      if (validSpecializations.length !== specializationIds.length) {
+        return res.status(400).json({ success: false, message: "Invalid specialization(s) provided" });
+      }
+      doctor.specialization = specializationIds;
+    }
+
+    if (appointmentPrice !== undefined) doctor.appointmentPrice = appointmentPrice;
+    if (consultationPrice !== undefined) doctor.consultationPrice = consultationPrice;
+    doctor.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+    doctor.updatedBy = req.userId;
+
+    await doctor.save();
+
+    res.status(200).json({ success: true, message: "Doctor updated successfully", data: doctor });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 
 
 
@@ -479,11 +543,11 @@ exports.getAllPatientAppointment = async (req, res) => {
         ...app.toObject(),
         doctor_id: doctor
           ? {
-              ...doctor.toObject(),
-              specialization: doctor.specialization?.map((s) => s.name) || [],
-              qualification: doctor.qualification?.map((q) => q.name) || [],
-              department: doctor.department?.name || null,
-            }
+            ...doctor.toObject(),
+            specialization: doctor.specialization?.map((s) => s.name) || [],
+            qualification: doctor.qualification?.map((q) => q.name) || [],
+            department: doctor.department?.name || null,
+          }
           : null,
       };
     });
@@ -505,53 +569,6 @@ exports.getAllPatientAppointment = async (req, res) => {
   }
 };
 
-// exports.getAllPatientAppointment = async (req, res) => {
-//   try {
-
-//     const id = req.userId;
-
-//     const getPatient = await Appointment.find().populate({
-//       path: "doctor_id",
-//       select: "name email phone role qualification specialization consultationPrice appointmentPrice department",
-//       populate: [
-//         { path: "specialization", select: "name" },
-//         { path: "qualification", select: "name" },
-//         { path: "department", select: "name" }
-//       ]
-//     }).populate("patient_id", 'name email phone').sort({ createdAt: -1 });
-
-//     if (!getPatient.length) {
-//       return res.status(400).json({
-//         status: "0",
-//         message: "Patient appointment not found"
-//       })
-//     }
-//     const getPaitentList = getPatient.map(app => {
-//       const doctor = app.doctor_id;
-//       return {
-//         ...app.toObject(),
-//         doctor_id: {
-//           ...doctor.toObject(),
-//           specialization: doctor.specialization?.map(s => s.name) || [],
-//           qualification: doctor.qualification?.map(q => q.name) || [],
-//           department: doctor.department?.name || null
-//         }
-//       };
-//     });
-
-//     return res.status(200).json({
-//       status: "1",
-//       message: "Patient appoinment successfully",
-//       data: getPaitentList
-//     })
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       status: "0",
-//       message: error.message
-//     })
-//   }
-// }
 
 exports.checkbookAppointmentForPatient = async (req, res) => {
   try {
@@ -838,6 +855,41 @@ exports.getConsultedDoctorsWithLastAppointment = async (req, res) => {
     });
   }
 };
+
+exports.fetchPatientDetails = async (req, res) => {
+  try {
+
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty.Please provide required field(s)"
+      })
+    }
+
+    const { patient_id } = req.body;
+
+    const exitsPatient = await User.findOne({ _id: patient_id, role: "patient" }).select("-password");
+
+    if (!exitsPatient) {
+      return res.status(400).json({
+        status: "0",
+        message: "Patient not found"
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Patient details fetch successfully",
+      ...exitsPatient.toObject()
+    })
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    })
+  }
+}
 
 
 

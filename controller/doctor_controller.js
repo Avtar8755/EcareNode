@@ -484,149 +484,7 @@ exports.getAppoinmentBasedOnPatient = async (req, res) => {
 };
 
 
-// exports.getDoctorsByDate = async (req, res) => {
-//     try {
-//         if (!req.body) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: "Request body must be empty.Please provide required filed(s)"
-//             })
-//         }
-//         const { date } = req.body;
-
-//         if (!date) {
-//             return res.status(400).json({ success: false, message: "Date is required" });
-//         }
-
-
-
-
-//         const dayName = moment(date, "YYYY-MM-DD").tz("Asia/Kolkata").format("dddd");
-
-//         const schedules = await DoctorSchedule.find({ day_of_week: dayName })
-//             .populate("doctor_id", "name email phone role qualification specialization consultationPrice appointmentPrice department")
-//             .populate("hospital_id", "name address");
-
-//         // Generate slots for each doctor
-//         const result = schedules.map(schedule => {
-//             const slots = [];
-//             const start = moment(`${date} ${schedule.available_from}`, "YYYY-MM-DD HH:mm");
-//             const end = moment(`${date} ${schedule.available_to}`, "YYYY-MM-DD HH:mm");
-
-//             while (start < end) {
-//                 slots.push(start.format("HH:mm"));
-//                 start.add(schedule.slot_duration, "minutes");
-//             }
-
-//             return {
-//                 doctor: schedule.doctor_id,
-//                 hospital: schedule.hospital_id,
-//                 day: dayName,
-//                 appointment_type: schedule.appointment_type,
-//                 slot_duration: schedule.slot_duration,
-//                 location: schedule.location,
-//                 slots
-//             };
-//         });
-
-//         if (result.length === 0) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: "Doctor not available"
-//             })
-//         }
-
-//         return res.status(200).json({
-//             success: true,
-//             date,
-//             day: dayName,
-//             count: result.length,
-//             doctors: result
-//         });
-
-//     } catch (error) {
-//         return res.status(500).json({ success: false, message: error.message });
-//     }
-// };
-
-
-// exports.getAppoinmentBasedOnPatient = async (req, res) => {
-//     try {
-
-//         if (!req.body) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: "Request body is empty.Please provide required filed(s)"
-//             })
-//         }
-//         if (!req.body.patientId) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: "Patient ID is required"
-//             });
-//         }
-
-
-//         const { patientId, doctorId } = req.body;
-//         //const doctorId=req.userId;
-
-//         if (!mongoose.Types.ObjectId.isValid(patientId)) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: 'Invalid patient id format'
-//             })
-//         }
-//         if (!mongoose.Types.ObjectId.isValid(doctorId)) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: 'Invalid doctor id format'
-//             })
-//         }
-
-//         const exitsUser = await User.findOne({ _id: patientId, role: 'patient' });
-
-//         if (!exitsUser) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: "Patient not found"
-//             })
-//         }
-
-
-//         const allAppointment = await BookAppoinment.find({ patient_id: patientId, doctor_id: doctorId })
-//         .populate("doctor_id")
-//         .populate("patient_id")
-//         .lean().sort({ appointmentDate: -1 });
-
-//         if (!allAppointment.length) {
-//             return res.status(400).json({
-//                 status: '0',
-//                 message: "Appoinment not found"
-//             })
-//         }
-//         for (let app of allAppointment) {
-//             const prescription = await AppointmentPrescription.findOne({ appointmentId: app._id }).select("nextScheduleDate");
-//             app.nextScheduleDate = prescription ? prescription.nextScheduleDate : null;
-//         }
-
-//         return res.status(200).json({
-//             status: "1",
-//             message: "Appoinment fetch successfully",
-//             data: allAppointment
-//         })
-
-
-
-//     } catch (error) {
-//         return res.status(500).json({
-//             status: "0",
-//             message: error.message
-//         })
-//     }
-// }
-
-
-exports.getDoctorPayments = async (req, res) => {
+exports.getPaymentsForDoctorWise = async (req, res) => {
     try {
         const doctorId = req.userId;
         console.log(`${doctorId}`)
@@ -739,13 +597,18 @@ exports.addPaymentFromAppointment = async (req, res) => {
             })
         }
 
-        const existingPayment = await Payment.findOne({ transaction_number });
-        if (existingPayment) {
-            return res.status(400).json({
-                status: "0",
-                message: "Transaction number already exists"
-            });
-        }
+      if (transaction_number && transaction_number.trim() !== "") {
+    const existingPayment = await Payment.findOne({ transaction_number });
+    if (existingPayment) {
+        return res.status(400).json({
+            status: "0",
+            message: "Transaction number already exists"
+        });
+    }
+}
+
+
+       
 
         const appointmentPayment = await Payment.findOne({ appointment_id });
         if (appointmentPayment) {
@@ -757,7 +620,7 @@ exports.addPaymentFromAppointment = async (req, res) => {
 
         const newPayment = new Payment({
             payment_method,
-            transaction_number,
+            transaction_number: transaction_number?.trim() || null,
             amount,
             patient_id,
             doctor_id,
@@ -787,14 +650,14 @@ exports.addPaymentFromAppointment = async (req, res) => {
     }
 };
 
-exports.getPaymentsForDoctor = async (req, res) => {
+exports.getDoctorPayments = async (req, res) => {
     try {
         let doctor_id;
 
-        if(req.role==="doctor"){
-           doctor_id=  req.userId
-        }else{
-            doctor_id=  req.body.doctor_id
+        if (req.role === "doctor") {
+            doctor_id = req.userId;
+        } else {
+            doctor_id = req.body.doctor_id;
         }
 
         if (!doctor_id) {
@@ -804,6 +667,7 @@ exports.getPaymentsForDoctor = async (req, res) => {
             });
         }
 
+        // Fetch payments
         const payments = await Payment.find({ doctor_id })
             .populate({ path: "patient_id", select: "name email phone" })
             .sort({ createdAt: -1 });
@@ -815,10 +679,51 @@ exports.getPaymentsForDoctor = async (req, res) => {
             });
         }
 
+        // Get doctor info
+        const doctor = await User.findById(doctor_id).select("name appointment_fees code");
+        const appointment_fees = doctor.appointment_fees || 0;
+
+        // Total till now
+        const totalTillNow = payments.reduce((sum, p) => sum + p.amount, 0);
+
+        // Today summary
+        const todayDate = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
+        const todayPayments = payments.filter(p => moment(p.createdAt).tz("Asia/Kolkata").format("YYYY-MM-DD") === todayDate);
+        const todaySummary = {
+            date: todayDate,
+            appointments: todayPayments.length,
+            totalPayment: todayPayments.reduce((sum, p) => sum + p.amount, 0)
+        };
+
+        // Date-wise summary
+        const datewiseSummaryMap = {};
+        payments.forEach(p => {
+            const date = moment(p.createdAt).tz("Asia/Kolkata").format("YYYY-MM-DD");
+            if (!datewiseSummaryMap[date]) {
+                datewiseSummaryMap[date] = { totalPayment: 0, appointments: 0 };
+            }
+            datewiseSummaryMap[date].totalPayment += p.amount;
+            datewiseSummaryMap[date].appointments += 1;
+        });
+        const datewiseSummary = Object.keys(datewiseSummaryMap)
+            .sort()
+            .map(date => ({
+                date,
+                totalPayment: datewiseSummaryMap[date].totalPayment,
+                appointments: datewiseSummaryMap[date].appointments
+            }));
+
+        // Response
         return res.status(200).json({
-            status: "1",
+            success: "1",
             message: "Payments fetched successfully",
-            data: payments
+            doctorId: doctor._id,
+            doctor_code: doctor.code,
+            doctorName: doctor.name,
+            appointment_fees,
+            totalTillNow,
+            today: todaySummary,
+            datewiseSummary
         });
 
     } catch (error) {
@@ -828,6 +733,7 @@ exports.getPaymentsForDoctor = async (req, res) => {
         });
     }
 };
+
 
 
 

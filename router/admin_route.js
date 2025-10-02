@@ -48,13 +48,15 @@ router.route('/addDepartment').post(verifyToken, checkPermission('full_access'),
       message: `Invalid request method. Use POST only, not ${req.method}`
     })
   });
-router.route('/getAllDepartment').get(verifyToken, checkPermission('full_access'), adminController.getAllDepartment)
+router.route('/getAllDepartment')
+  .post(verifyToken, checkPermission('full_access'), adminController.getAllDepartment)
   .all((req, res) => {
     res.status(400).json({
       status: "0",
-      message: `Invalid request method.Use GET only, not ${req.method}`
-    })
+      message: `Invalid request method. Use POST only, not ${req.method}`
+    });
   });
+
 router.route('/addMedicineCategory').post(verifyToken, checkPermission('full_access'), adminController.addMedicineCategory)
   .all((req, res) => {
     res.status(400).json({
@@ -85,6 +87,13 @@ router.route('/getMedicineBasedOnCategory').post(verifyToken, checkPermission('f
 
   });
 router.route('/addDoctorSlot').post(verifyToken, checkPermission('full_access'), adminController.addDoctorSlot)
+  .all((req, res) => {
+    res.status(500).json({
+      status: "0",
+      message: `Invalid request method.Use POST only, not ${req.method}`
+    })
+  });
+router.route('/editDoctorSlot').post(verifyToken, checkPermission('full_access'), adminController.editDoctorSlot)
   .all((req, res) => {
     res.status(500).json({
       status: "0",
@@ -217,7 +226,7 @@ router.route('/getAllActiveSpecializations')
     })
   })
 router.route('/getAllNures')
-  .get(verifyToken,
+  .post(verifyToken,
     checkPermission( 'full_access'),
     adminController.getAllNures
   ).all((req, res) => {
