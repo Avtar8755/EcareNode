@@ -19,7 +19,7 @@ router.route('/registration').post(verifyToken,checkPermission('full_access'),up
         message:`Invalid request method.Use POST only, not ${req.method}`
     })
 });
-router.route("/add-patient").post(verifyToken,checkPermission('full_access','add_patient'),user_controller.registration)
+router.route("/add-patient").post(verifyToken,checkPermission('full_access','add_patient'),upload.single('certificate'),user_controller.registration)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
@@ -83,6 +83,15 @@ router.route('/editDoctorProfile')
         message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
+router.route('/updateAllUser')
+.post(verifyToken,checkPermission('full_access','view_patients'),user_controller.updateAllUser)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+
 
 
 

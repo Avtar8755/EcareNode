@@ -22,7 +22,7 @@ router.route('/getHealthReports')
     })
 
     router.route('/getPatientList')
-    .get(verifyToken,checkPermission('view_patients'),nurse_controller.getPatientList)
+    .get(verifyToken,checkPermission('view_patients','full_access'),nurse_controller.getPatientList)
     .all((req,res)=>{
         res.status(400).json({
             status:'0',
@@ -107,6 +107,14 @@ router.route('/getHealthReports')
     })
     router.route('/getLastVitalsDetails')
     .post(verifyToken,checkPermission('view_patients','view_prescription','full_access'),nurse_controller.getLastVitalsDetails)
+    .all((req,res)=>{
+        return res.status(400).json({
+            status:"0",
+            message:`Invalid request method. Use POST only, not ${req.method}`
+        })
+    })
+    router.route('/searchPatientsByPhone')
+    .post(verifyToken,checkPermission('add_patient'),nurse_controller.searchPatientsByPhone)
     .all((req,res)=>{
         return res.status(400).json({
             status:"0",

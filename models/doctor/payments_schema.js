@@ -3,7 +3,7 @@ const moment = require('moment-timezone');
 
 const PaymentSchema = new mongoose.Schema({
     payment_method: { type: String, required: true },
-    transaction_number: { type: String, unique: true, sparse: true },
+    transaction_number: { type: String,sparse: true ,default:null},
     amount: { type: Number, required: true },
     patient_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     appointment_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Appointment', required: true },

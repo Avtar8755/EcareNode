@@ -97,18 +97,21 @@ exports.registration = async (req, res) => {
     } = req.body;
 
 
-    if (email) {
-      const existing = await User.findOne({ email });
-      if (existing) {
-        return res.status(400).json({ success: false, message: "Email already registered" });
-      }
-    }
-    if (phone) {
-      const existingPhone = await User.findOne({ phone });
-      if (existingPhone) {
-        return res.status(400).json({ success: false, message: "Phone number already registered" });
-      }
-    }
+ if (role !== "patient" && email) {
+  const existing = await User.findOne({ email });
+  if (existing) {
+    return res.status(400).json({ success: false, message: "Email already registered for another user" });
+  }
+}
+   if (role !== "patient" && phone) {
+  const existingUser = await User.findOne({ phone });
+  if (existingUser) {
+    return res.status(400).json({
+      success: false,
+      message: "Phone number already registered for another user"
+    });
+  }
+}
     let qualificationIds = [];
     let specializationIds = [];
     let validDepartment;
@@ -169,9 +172,9 @@ exports.registration = async (req, res) => {
       if (!name || name.trim() === "") {
         return res.status(400).json({ status: "0", message: "Patient name is required" });
       }
-      if (!phone || phone.trim() === "") {
-        return res.status(400).json({ status: "0", message: "Patient phone is required" });
-      }
+      // if (!phone || phone.trim() === "") {
+      //   return res.status(400).json({ status: "0", message: "Patient phone is required" });
+      // }
       if (!dob) {
         return res.status(400).json({ status: "0", message: "Patient date of birth is required" });
       }
@@ -234,10 +237,19 @@ exports.registration = async (req, res) => {
       code = await getNextCode();
     }
     const hashedPassword = await bcrypt.hash(plainPassword, 10);
-    let logoPath = null;
-    if (role !== 'patient') {
-      logoPath = req.file ? `/uploads/doctor_certificate/${req.file.filename}` : null;
-    }
+    //let logoPath = null;
+    // if (role !== 'patient') {
+    //   logoPath = req.file ? `/uploads/doctor_certificate/${req.file.filename}` : null;
+    // }
+    let filePath = null;
+if (req.file) {
+  // Patient, doctor, nurse sab ke liye
+  if (role === 'doctor' || role === 'nurse') {
+    filePath = `/uploads/doctor_certificate/${req.file.filename}`;
+  } else if (role === 'patient') {
+    filePath = `/uploads/patient_files/${req.file.filename}`;
+  }
+}
     const newUser = new User({
       code,
       role,
@@ -250,7 +262,7 @@ exports.registration = async (req, res) => {
       bloodGroup,
       hospital_id,
       age,
-      certificate: logoPath,
+      certificate: filePath,
       // Doctor
       qualification: role === "doctor" ? qualificationIds : role === "nurse" ? qualificationIds : undefined,
       specialization: role === "doctor" ? specializationIds : undefined,
@@ -357,7 +369,7 @@ exports.editDoctorProfile = async (req, res) => {
       return res.status(400).json({ status: "0", message: "Request body is empty. Please provide required field(s)." });
     }
 
-    const { doctorId, qualification, specialist, appointmentPrice, consultationPrice, phone } = req.body;
+    const { doctorId,name, qualification, specialist, appointmentPrice, consultationPrice, phone } = req.body;
     if (!mongoose.Types.ObjectId.isValid(doctorId)) {
       return res.status(400).json({ success: false, message: "Invalid doctor ID" });
     }
@@ -400,6 +412,7 @@ exports.editDoctorProfile = async (req, res) => {
     if (consultationPrice !== undefined) doctor.consultationPrice = consultationPrice;
     doctor.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
     doctor.updatedBy = req.userId;
+    doctor.name = name || doctor.name;
 
     await doctor.save();
 
@@ -408,6 +421,196 @@ exports.editDoctorProfile = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.updateAllUser = async (req, res) => {
+  try {
+    console.log("Update request:", req.body);
+
+    const {
+      id,  // user id from body
+      code,
+      role,
+      name,
+      email,
+      phone,
+      gender,
+      dob,
+      bloodGroup,
+      hospital_id,
+      qualification,
+      description,
+      appointmentPrice,
+      consultationPrice,
+      specialist,
+      department,
+      location,
+      certificateUpload,
+      experience,
+      address,
+      doctor_id,
+      relation,
+      patientWeight,
+      additionalNotes,
+      age
+    } = req.body;
+
+    if (!id) {
+      return res.status(400).json({ status: "0", message: "User ID is required" });
+    }
+
+    let user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ status: "0", message: "User not found" });
+    }
+
+    // Check duplicate email (if changed)
+    if (email && email !== user.email) {
+      const existing = await User.findOne({ email });
+      if (existing) {
+        return res.status(400).json({ success: false, message: "Email already registered" });
+      }
+      user.email = email;
+    }
+
+    // Check duplicate phone (if changed)
+    if (phone && phone !== user.phone) {
+      const existingPhone = await User.findOne({ phone });
+      if (existingPhone) {
+        return res.status(400).json({ success: false, message: "Phone number already registered" });
+      }
+      user.phone = phone;
+    }
+
+    let qualificationIds = [];
+    let specializationIds = [];
+    let validDepartment;
+    let validNurseDepartment;
+
+    /** ----------------- Doctor Update ----------------- **/
+    if (role === 'doctor') {
+      if (!code) return res.status(400).json({ status: "0", message: "Doctor code is required" });
+      if (!name) return res.status(400).json({ status: "0", message: "Doctor name is required" });
+      if (!email) return res.status(400).json({ status: "0", message: "Doctor email is required" });
+      if (!phone) return res.status(400).json({ status: "0", message: "Doctor phone is required" });
+      if (!qualification || qualification.length === 0) return res.status(400).json({ status: "0", message: "Doctor qualification is required" });
+      if (!appointmentPrice) return res.status(400).json({ status: "0", message: "Doctor prices are required" });
+      if (!specialist || specialist.length === 0) return res.status(400).json({ status: "0", message: "Doctor specialization is required" });
+      if (!department) return res.status(400).json({ status: "0", message: "Doctor department is required" });
+      if (!hospital_id) return res.status(400).json({ status: "0", message: "Hospital ID is required" });
+
+      qualificationIds = normalizeIds(qualification);
+      const validQualifications = await Qualification.find({ _id: { $in: qualificationIds } });
+      if (validQualifications.length !== qualificationIds.length) {
+        return res.status(400).json({ status: "0", message: "Some qualification(s) not found" });
+      }
+
+      specializationIds = normalizeIds(specialist);
+      const validSpecializations = await Specialization.find({ _id: { $in: specializationIds } });
+      if (validSpecializations.length !== specializationIds.length) {
+        return res.status(400).json({ status: "0", message: "Invalid specialization(s) provided" });
+      }
+
+      validDepartment = await Department.findById(department);
+      if (!validDepartment) {
+        return res.status(400).json({ status: "0", message: "Invalid department provided" });
+      }
+
+      // update doctor fields
+      Object.assign(user, {
+        code,
+        name,
+        gender,
+        dob,
+        bloodGroup,
+        hospital_id,
+        qualification: qualificationIds,
+        specialization: specializationIds,
+        department: validDepartment._id,
+        description,
+        appointmentPrice,
+        consultationPrice,
+        location,
+        certificateUpload,
+        age,
+        certificate: req.file ? `/uploads/doctor_certificate/${req.file.filename}` : user.certificate
+      });
+    }
+
+    /** ----------------- Nurse Update ----------------- **/
+    if (role === 'nurse') {
+      if (!code) return res.status(400).json({ status: "0", message: "Nurse code is required" });
+      if (!name) return res.status(400).json({ status: "0", message: "Nurse name is required" });
+      if (!email) return res.status(400).json({ status: "0", message: "Nurse email is required" });
+      if (!phone) return res.status(400).json({ status: "0", message: "Nurse phone is required" });
+      if (!experience) return res.status(400).json({ status: "0", message: "Nurse experience is required" });
+      if (!department) return res.status(400).json({ status: "0", message: "Nurse department is required" });
+      if (!address) return res.status(400).json({ status: "0", message: "Nurse address is required" });
+      if (!hospital_id) return res.status(400).json({ status: "0", message: "Hospital ID is required" });
+
+      qualificationIds = normalizeIds(qualification);
+      const validQualifications = await Qualification.find({ _id: { $in: qualificationIds } });
+      if (validQualifications.length !== qualificationIds.length) {
+        return res.status(400).json({ status: "0", message: "Some qualification(s) not found" });
+      }
+
+      validNurseDepartment = await Department.findById(department);
+      if (!validNurseDepartment) {
+        return res.status(400).json({ status: "0", message: "Invalid department for nurse" });
+      }
+
+      // update nurse fields
+      Object.assign(user, {
+        code,
+        name,
+        gender,
+        dob,
+        hospital_id,
+        qualification: qualificationIds,
+        department: validNurseDepartment._id,
+        experience,
+        address,
+        age,
+        certificate: req.file ? `/uploads/doctor_certificate/${req.file.filename}` : user.certificate
+      });
+    }
+
+    /** ----------------- Patient Update ----------------- **/
+    if (role === 'patient') {
+      if (!name) return res.status(400).json({ status: "0", message: "Patient name is required" });
+      if (!phone) return res.status(400).json({ status: "0", message: "Patient phone is required" });
+      if (!dob) return res.status(400).json({ status: "0", message: "Patient date of birth is required" });
+      if (!gender) return res.status(400).json({ status: "0", message: "Patient gender is required" });
+      if (!relation) return res.status(400).json({ status: "0", message: "Patient relation is required" });
+
+      // update patient fields
+      Object.assign(user, {
+        name,
+        phone,
+        dob,
+        gender,
+        relation,
+        doctor_id,
+        patientWeight,
+        additionalNotes,
+        age
+      });
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "User updated successfully",
+      data: user
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    });
   }
 };
 
@@ -868,7 +1071,7 @@ exports.fetchPatientDetails = async (req, res) => {
 
     const { patient_id } = req.body;
 
-    const exitsPatient = await User.findOne({ _id: patient_id, role: "patient" }).select("-password");
+    const exitsPatient = await User.findOne({ _id: patient_id,}).select("-password");
 
     if (!exitsPatient) {
       return res.status(400).json({

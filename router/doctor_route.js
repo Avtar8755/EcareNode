@@ -67,6 +67,14 @@ router.route('/getDoctorPaymentDetails')
         message:`Invalid request method. Use GET only, not ${req.method}`
     })
 })
+router.route('/getPaymentHistory')
+.post(verifyToken,checkPermission('full_access','view_patients','view_prescription'),doctor_controller.getPaymentHistory)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
 router.route('/addPaymentFromAppointment')
 .post(verifyToken,checkPermission('view_patients','view_prescription','full_access'),doctor_controller.addPaymentFromAppointment)
 .all((req,res)=>{

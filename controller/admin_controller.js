@@ -14,7 +14,9 @@ const Specialization = require("../models/admin/specialization_model");
 const moment = require("moment-timezone")
 const fs = require('fs');
 const path = require('path');
+const { sendEmail } = require('../utlis/send_email')
 require('dotenv').config();
+const bcrypt = require("bcryptjs");
 
 
 async function getNextCode() {
@@ -179,7 +181,50 @@ exports.addHospital = async (req, res) => {
 
     await hospital.save();
 
-    return res.status(200).json({ success: true, message: "Hospital created successfully", data: hospital });
+    await hospital.save();
+
+// Step 2: create a user account for hospital login
+const plainPassword = "12345678";
+const hashedPassword = await bcrypt.hash(plainPassword, 10);
+
+// Create hospital user
+const hospitalUser = new User({
+  role: "hospital",
+  name: hospital_name,
+  email: email,
+  phone: contact_number,
+  password: hashedPassword,
+  hospital_id: hospital._id,
+  createdBy: userId, // admin ID
+  isActive: true
+});
+
+await hospitalUser.save();
+
+// Send credentials
+const subject = 'Your Hospital Account Has Been Created on EHMR';
+const text = `Hi ${hospital_name},\n\nYour login credentials:\nEmail: ${email}\nPassword: ${plainPassword}`;
+const html = `
+  <p>Hi <strong>${hospital_name}</strong>,</p>
+  <p>Your hospital account has been created on <strong>EHMR</strong>.</p>
+  <p><strong>Login credentials:</strong></p>
+  <ul>
+    <li>Email: ${email}</li>
+    <li>Password: ${plainPassword}</li>
+  </ul>
+  <p>Please change your password after first login.</p>
+`;
+
+sendEmail(email, null, subject, text, html);
+
+return res.status(200).json({
+  success: true,
+  message: "Hospital and hospital user created successfully",
+  data: { hospital, hospitalUser }
+});
+
+
+    
   } catch (error) {
     console.error("Hospital creation error:", error);
     return res.status(500).json({ success: false, message: error.message });
@@ -1620,6 +1665,69 @@ exports.getAllNures = async (req, res) => {
     });
   }
 };
+
+exports.getPatientsByHospital = async (req, res) => {
+  try {
+    const { hospitalId } = req.body;
+
+    if (!hospitalId) {
+      return res.status(400).json({
+        status: "0",
+        message: "Hospital ID is required"
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(hospitalId)) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid hospital ID format"
+      });
+    }
+
+    const nurses = await User.find({ 
+      role: "nurse", 
+      hospital_id: hospitalId 
+    }).select("_id");
+
+    if (!nurses.length) {
+      return res.status(404).json({
+        status: "0",
+        message: "No nurses found for this hospital"
+      });
+    }
+
+    const nurseIds = nurses.map(n => n._id.toString());
+
+    const patients = await User.find({ 
+      role: "patient", 
+      createdBy: { $in: nurseIds } 
+    })
+    .select("-password")
+    .populate("doctor_id", "name")
+    .sort({ createdAt: -1 });
+
+    if (!patients.length) {
+      return res.status(404).json({
+        status: "0",
+        message: "No patients found for this hospital"
+      });
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Patients fetched successfully",
+      total: patients.length,
+      data: patients
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message
+    });
+  }
+};
+
 
 
 // exports.getAllNures = async (req, res) => {

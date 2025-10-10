@@ -235,6 +235,16 @@ router.route('/getAllNures')
       message: `Invalid request method. Use POST only, not ${req.method}`
     })
   })
+router.route('/getPatientsByHospital')
+  .post(verifyToken,
+    checkPermission( 'full_access'),
+    adminController.getPatientsByHospital
+  ).all((req, res) => {
+    res.status(400).json({
+      status: "0",
+      message: `Invalid request method. Use POST only, not ${req.method}`
+    })
+  })
 
 
 

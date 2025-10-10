@@ -2,15 +2,15 @@ const mongoose = require("mongoose");
 const moment = require('moment-timezone')
 
 const userSchema = new mongoose.Schema({
-  code: { type: String, unique: true }, // Unique user code (Doctor/Nurse/Patient code)
+  code: { type: String, unique: true }, 
   role: {
     type: String,
-    enum: ["admin", "doctor", "nurse", "patient"],
+    enum: ["admin", "doctor", "nurse", "patient","hospital"],
     required: true
   },
   name: String,
-  email: { type: String, unique: true, sparse: true },
-  phone: { type: String, unique: true },
+  email: { type: String, },
+  phone: { type: String,},
   password: String,
   gender: String,
   dob: String,

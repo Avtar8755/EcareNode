@@ -5,7 +5,8 @@ const rolesWithPermissions = {
   admin: ["full_access"],
   doctor: ["view_patients", "write_prescription", "schedule_appointment"],
   nurse: ["view_patients", "record_vitals","add_patient"],
-  patient: ["book_appointment", "view_prescription"]
+  patient: ["book_appointment", "view_prescription"],
+  hospital: ["manage_hospital", "view_reports",'full_access']
 };
 
 async function seedRolesAndPermissions() {
