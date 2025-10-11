@@ -691,8 +691,8 @@ exports.showSlotBasedonDoctor = async (req, res) => {
 
 exports.getAllPatientAppointment = async (req, res) => {
   try {
-    const id = req.userId;
-    const role = req.role; // JWT/middleware se set ho
+    const userId = req.userId;
+    const role = req.role; // patient, doctor, nurse, hospital, admin
     const { appointmentDate, page = 1, limit = 10 } = req.query;
 
     const pageNumber = parseInt(page) || 1;
@@ -702,30 +702,57 @@ exports.getAllPatientAppointment = async (req, res) => {
     let filter = {};
 
     if (role === "patient") {
-      // 🔹 Patient ke liye patient_id fix hoga
-      filter.patient_id = id;
-      if (appointmentDate) {
-        filter.appointmentDate = appointmentDate;
-      }
-    } else {
-      // 🔹 Doctor/Nurse/Admin ke liye sirf date filter (optional)
-      if (appointmentDate) {
-        filter.appointmentDate = appointmentDate;
-      }
-    }
+      filter.patient_id = userId;
+      if (appointmentDate) filter.appointmentDate = appointmentDate;
 
-    // total count (for pagination metadata)
+    } else if (role === "doctor") {
+      filter.doctor_id = userId;
+      if (appointmentDate) filter.appointmentDate = appointmentDate;
+
+    } else if (role === "nurse") {
+      const nurse = await User.findById(userId);
+      if (!nurse) return res.status(404).json({ status: "0", message: "Nurse not found" });
+
+      const hospitalId = nurse.hospital_id;
+      const doctorsInHospital = await User.find({ role: "doctor", hospital_id: hospitalId }).select("_id");
+      const doctorIds = doctorsInHospital.map(d => d._id);
+
+      if (doctorIds.length === 0) {
+        return res.status(404).json({ status: "0", message: "No doctors found in nurse's hospital" });
+      }
+
+      filter.doctor_id = { $in: doctorIds };
+      if (appointmentDate) filter.appointmentDate = appointmentDate;
+
+    } else if (role === "hospital") {
+      const hospital = await User.findById(userId);
+      if (!hospital) return res.status(404).json({ status: "0", message: "Hospital not found" });
+
+      const hospitalId = hospital.hospital_id;
+      const doctorsInHospital = await User.find({ role: "doctor", hospital_id: hospitalId }).select("_id");
+      const doctorIds = doctorsInHospital.map(d => d._id);
+
+      if (doctorIds.length === 0) {
+        return res.status(404).json({ status: "0", message: "No doctors found in this hospital" });
+      }
+
+      filter.doctor_id = { $in: doctorIds };
+      if (appointmentDate) filter.appointmentDate = appointmentDate;
+    }
+    // Admin: no filter, fetch all appointments
+
     const totalAppointments = await Appointment.countDocuments(filter);
 
     const getAppointments = await Appointment.find(filter)
       .populate({
         path: "doctor_id",
         select:
-          "name email phone role qualification specialization consultationPrice appointmentPrice department",
+          "name email phone role qualification specialization consultationPrice appointmentPrice department hospital_id",
         populate: [
           { path: "specialization", select: "name" },
           { path: "qualification", select: "name" },
-          { path: "department", select: "name" },
+          { path: "department", select: "department_name" },
+          { path: "hospital_id", select: "hospital_name" },
         ],
       })
       .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
@@ -734,10 +761,7 @@ exports.getAllPatientAppointment = async (req, res) => {
       .limit(limitNumber);
 
     if (!getAppointments.length) {
-      return res.status(404).json({
-        status: "0",
-        message: "Appointment not found",
-      });
+      return res.status(404).json({ status: "0", message: "Appointments not found" });
     }
 
     const getAppointmentList = getAppointments.map((app) => {
@@ -746,11 +770,12 @@ exports.getAllPatientAppointment = async (req, res) => {
         ...app.toObject(),
         doctor_id: doctor
           ? {
-            ...doctor.toObject(),
-            specialization: doctor.specialization?.map((s) => s.name) || [],
-            qualification: doctor.qualification?.map((q) => q.name) || [],
-            department: doctor.department?.name || null,
-          }
+              ...doctor.toObject(),
+              specialization: doctor.specialization?.map((s) => s.name) || [],
+              qualification: doctor.qualification?.map((q) => q.name) || [],
+              department: doctor.department?.name || null,
+              hospitalName: doctor.hospital_id?.hospital_name || null,
+            }
           : null,
       };
     });
@@ -771,6 +796,90 @@ exports.getAllPatientAppointment = async (req, res) => {
     });
   }
 };
+
+
+// exports.getAllPatientAppointment = async (req, res) => {
+//   try {
+//     const id = req.userId;
+//     const role = req.role;
+//     const { appointmentDate, page = 1, limit = 10 } = req.query;
+
+//     const pageNumber = parseInt(page) || 1;
+//     const limitNumber = parseInt(limit) || 10;
+//     const skip = (pageNumber - 1) * limitNumber;
+
+//     let filter = {};
+
+//     if (role === "patient") {
+//       // 🔹 Patient ke liye patient_id fix hoga
+//       filter.patient_id = id;
+//       if (appointmentDate) {
+//         filter.appointmentDate = appointmentDate;
+//       }
+//     } else {
+//       // 🔹 Doctor/Nurse/Admin ke liye sirf date filter (optional)
+//       if (appointmentDate) {
+//         filter.appointmentDate = appointmentDate;
+//       }
+//     }
+
+//     // total count (for pagination metadata)
+//     const totalAppointments = await Appointment.countDocuments(filter);
+
+//     const getAppointments = await Appointment.find(filter)
+//       .populate({
+//         path: "doctor_id",
+//         select:
+//           "name email phone role qualification specialization consultationPrice appointmentPrice department",
+//         populate: [
+//           { path: "specialization", select: "name" },
+//           { path: "qualification", select: "name" },
+//           { path: "department", select: "name" },
+//         ],
+//       })
+//       .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
+//       .sort({ createdAt: -1 })
+//       .skip(skip)
+//       .limit(limitNumber);
+
+//     if (!getAppointments.length) {
+//       return res.status(404).json({
+//         status: "0",
+//         message: "Appointment not found",
+//       });
+//     }
+
+//     const getAppointmentList = getAppointments.map((app) => {
+//       const doctor = app.doctor_id;
+//       return {
+//         ...app.toObject(),
+//         doctor_id: doctor
+//           ? {
+//             ...doctor.toObject(),
+//             specialization: doctor.specialization?.map((s) => s.name) || [],
+//             qualification: doctor.qualification?.map((q) => q.name) || [],
+//             department: doctor.department?.name || null,
+//           }
+//           : null,
+//       };
+//     });
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Appointment(s) fetched successfully",
+//       total: totalAppointments,
+//       page: pageNumber,
+//       limit: limitNumber,
+//       totalPages: Math.ceil(totalAppointments / limitNumber),
+//       data: getAppointmentList,
+//     });
+//   } catch (error) {
+//     return res.status(500).json({
+//       status: "0",
+//       message: error.message,
+//     });
+//   }
+// };
 
 
 exports.checkbookAppointmentForPatient = async (req, res) => {

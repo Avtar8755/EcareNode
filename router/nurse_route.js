@@ -31,7 +31,7 @@ router.route('/getHealthReports')
     })
 
     router.route('/bookAppoinmentForPatient')
-    .post(verifyToken,checkPermission('book_appointment','view_patients'),nurse_controller.bookAppoinmentForPatient)
+    .post(verifyToken,checkPermission('book_appointment','view_patients','full_access'),nurse_controller.bookAppoinmentForPatient)
     .all((req,res)=>{
         res.status(400).json({
             status:"0",
@@ -114,7 +114,7 @@ router.route('/getHealthReports')
         })
     })
     router.route('/searchPatientsByPhone')
-    .post(verifyToken,checkPermission('add_patient'),nurse_controller.searchPatientsByPhone)
+    .post(verifyToken,checkPermission('add_patient','full_access'),nurse_controller.searchPatientsByPhone)
     .all((req,res)=>{
         return res.status(400).json({
             status:"0",

@@ -283,67 +283,120 @@ exports.getHealthReports = async (req, res) => {
 }
 
 exports.getPatientList = async (req, res) => {
-    try {
-        const { page = 1, limit = 50 } = req.query;
+  try {
+    const { page = 1, limit = 50 } = req.query;
+    const role = req.role;
+    const userId = req.userId;
 
-        const pageNumber = parseInt(page) || 1;
-        const limitNumber = parseInt(limit) || 10;
-        const skip = (pageNumber - 1) * limitNumber;
+    const pageNumber = parseInt(page) || 1;
+    const limitNumber = parseInt(limit) || 10;
+    const skip = (pageNumber - 1) * limitNumber;
 
-        const totalPatients = await User.countDocuments({ role: "patient" });
+    let patientFilter = { role: "patient" };
 
-        let fetchPatient = await User.find({ role: "patient" })
-            .sort({ createdAt: -1 })
-            .select("-password")
-            .skip(skip)
-            .limit(limitNumber)
-            .populate("doctor_id", "name");
+    if (role === "nurse") {
 
-        const BASE_URL = process.env.BASE_URL;
+            const nurseUser = await User.findById(userId);
+    if (!nurseUser) return res.status(404).json({ status: "0", message: "Nurse not found" });
 
-        fetchPatient = fetchPatient.map(patient => {
-            const obj = patient.toObject();
+    const hospitalId = nurseUser.hospital_id;
 
+    // All nurses in this hospital
+    const nursesInHospital = await User.find({ role: "nurse", hospital_id: hospitalId }).select("_id");
+    const nurseIds = nursesInHospital.map(n => n._id);
 
-            if (!obj.doctor_id) obj.doctor_id = null;
-            if (obj.certificate) {
-                obj.certificate = `${BASE_URL}${obj.certificate}`;
-            } else {
-                obj.certificate = null;
-            }
+    // Patients created by nurses OR created by hospital itself
+    // hospital user(s) in this hospital
+    const hospitalUsers = await User.find({ role: "hospital", hospital_id: hospitalId }).select("_id");
+    const hospitalUserIds = hospitalUsers.map(h => h._id);
 
-            return obj;
-        });
+    patientFilter.$or = [
+        { createdBy: { $in: nurseIds } },
+        { createdBy: { $in: hospitalUserIds } }
+    ];
+      
+    //   const nurse = await User.findById(userId);
+    //   if (!nurse) return res.status(404).json({ status: "0", message: "Nurse not found" });
 
+    //   const nurseHospitalId = nurse.hospital_id;
+    //   const nursesInHospital = await User.find({ role: "nurse", hospital_id: nurseHospitalId }).select("_id");
+    //   const nurseIds = nursesInHospital.map(n => n._id);
 
-        if (fetchPatient.length === 0) {
-            return res.status(404).json({
-                status: "0",
-                message: "No patients found",
-            });
-        }
+    //   if (nurseIds.length === 0) {
+    //     return res.status(404).json({ status: "0", message: "No patients found" });
+    //   }
 
-        return res.status(200).json({
-            status: "1",
-            message: "Patients fetched successfully",
-            total: totalPatients,
-            page: pageNumber,
-            limit: limitNumber,
-            totalPages: Math.ceil(totalPatients / limitNumber),
-            data: fetchPatient,
-        });
-    } catch (error) {
-        return res.status(500).json({
-            status: "0",
-            message: error.message,
-        });
+    // const hospitalUsers = await User.find({ role: "hospital", hospital_id: hospitalId }).select("_id");
+    // const hospitalUserIds = hospitalUsers.map(h => h._id);
+
+    // patientFilter.$or = [
+    //     { createdBy: { $in: nurseIds } },
+    //     { createdBy: { $in: hospitalUserIds } }
+    // ];
+
+    //  patientFilter.createdBy = { $in: nurseIds };
+
+    } else if (role === "hospital") {
+      // Hospital role: fetch hospital_id from hospital user's record
+      const hospitalUser = await User.findById(userId); // token user ID
+      if (!hospitalUser) return res.status(404).json({ status: "0", message: "Hospital user not found" });
+
+      const hospitalId = hospitalUser.hospital_id;
+
+      // Find all nurses for this hospital
+      const nursesInHospital = await User.find({ role: "hospital", hospital_id: hospitalId }).select("_id");
+      const nurseIds = nursesInHospital.map(n => n._id);
+
+      if (nurseIds.length === 0) {
+        return res.status(404).json({ status: "0", message: "No patients found" });
+      }
+
+      patientFilter.createdBy = { $in: nurseIds };
     }
+
+    const totalPatients = await User.countDocuments(patientFilter);
+
+    // Fetch patients
+    let fetchPatient = await User.find(patientFilter)
+      .sort({ createdAt: -1 })
+      .select("-password")
+      .skip(skip)
+      .limit(limitNumber)
+      .populate("doctor_id", "name");
+
+    const BASE_URL = process.env.BASE_URL;
+
+    fetchPatient = fetchPatient.map(patient => {
+      const obj = patient.toObject();
+      if (!obj.doctor_id) obj.doctor_id = null;
+      obj.certificate = obj.certificate ? `${BASE_URL}${obj.certificate}` : null;
+      return obj;
+    });
+
+    if (!fetchPatient.length) {
+      return res.status(404).json({ status: "0", message: "No patients found" });
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Patients fetched successfully",
+      total: totalPatients,
+      page: pageNumber,
+      limit: limitNumber,
+      totalPages: Math.ceil(totalPatients / limitNumber),
+      data: fetchPatient,
+    });
+
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ status: "0", message: error.message });
+  }
 };
 
 
 // exports.getPatientList = async (req, res) => {
 //     try {
-//         const { page = 1, limit = 10 } = req.query;
+//         const { page = 1, limit = 50 } = req.query;
 
 //         const pageNumber = parseInt(page) || 1;
 //         const limitNumber = parseInt(limit) || 10;
@@ -358,14 +411,22 @@ exports.getPatientList = async (req, res) => {
 //             .limit(limitNumber)
 //             .populate("doctor_id", "name");
 
-//         // ensure doctor_id is always present (null if not assigned)
+//         const BASE_URL = process.env.BASE_URL;
+
 //         fetchPatient = fetchPatient.map(patient => {
 //             const obj = patient.toObject();
-//             if (!obj.doctor_id) {
-//                 obj.doctor_id = null;
+
+
+//             if (!obj.doctor_id) obj.doctor_id = null;
+//             if (obj.certificate) {
+//                 obj.certificate = `${BASE_URL}${obj.certificate}`;
+//             } else {
+//                 obj.certificate = null;
 //             }
+
 //             return obj;
 //         });
+
 
 //         if (fetchPatient.length === 0) {
 //             return res.status(404).json({
@@ -391,37 +452,88 @@ exports.getPatientList = async (req, res) => {
 //     }
 // };
 
-
-
 // exports.getPatientList = async (req, res) => {
-//     try {
+//   try {
+//     const { page = 1, limit = 50, hospital_id } = req.query;
+//     const role = req.role;
+//     const userId = req.userId;
 
-//         const fetchPatient = await User.find({
-//             role: "patient"
-//         }).sort({createdAt:-1}).select("-password");
+//     const pageNumber = parseInt(page) || 1;
+//     const limitNumber = parseInt(limit) || 10;
+//     const skip = (pageNumber - 1) * limitNumber;
 
-//         if (fetchPatient.length === 0) {
-//             return res.status(400).json({
-//                 status: "0",
-//                 message: "Patient not found"
-//             })
+//     let patientFilter = { role: "patient" };
+
+//     // Role-based filtering
+//     if (role === "nurse") {
+//       // Get nurse's hospital_id
+//       const nurse = await User.findById(userId);
+//       if (!nurse) return res.status(404).json({ status: "0", message: "Nurse not found" });
+
+//       const nurseHospitalId = nurse.hospital_id;
+//       const nursesInHospital = await User.find({ role: "nurse", hospital_id: nurseHospitalId }).select("_id");
+//       const nurseIds = nursesInHospital.map(n => n._id);
+
+//       if (nurseIds.length === 0) {
+//         return res.status(404).json({ status: "0", message: "No patients found" });
+//       }
+
+//       patientFilter.createdBy = { $in: nurseIds };
+
+//     } else if (role === "hospital") {
+      
+//         const nursesInHospital = await User.find({ role: "nurse", hospital_id:req.userId }).select("_id");
+//         const nurseIds = nursesInHospital.map(n => n._id);
+
+//         if (nurseIds.length === 0) {
+//           return res.status(404).json({ status: "0", message: "No patients found" });
 //         }
 
-//         return res.status(200).json({
-//             status: "1",
-//             message: "Patient fetch succesfully",
-//             data: fetchPatient
-//         });
-
-//     } catch (error) {
-
-//         return res.status(500).json({
-//             status: "0",
-//             message: error.message
-//         })
-
+//         patientFilter.createdBy = { $in: nurseIds };
+      
 //     }
-// }
+
+//     const totalPatients = await User.countDocuments(patientFilter);
+
+//     // Fetch patients
+//     let fetchPatient = await User.find(patientFilter)
+//       .sort({ createdAt: -1 })
+//       .select("-password")
+//       .skip(skip)
+//       .limit(limitNumber)
+//       .populate("doctor_id", "name");
+
+//     const BASE_URL = process.env.BASE_URL;
+
+//     fetchPatient = fetchPatient.map(patient => {
+//       const obj = patient.toObject();
+//       if (!obj.doctor_id) obj.doctor_id = null;
+//       obj.certificate = obj.certificate ? `${BASE_URL}${obj.certificate}` : null;
+//       return obj;
+//     });
+
+//     if (!fetchPatient.length) {
+//       return res.status(404).json({ status: "0", message: "No patients found" });
+//     }
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Patients fetched successfully",
+//       total: totalPatients,
+//       page: pageNumber,
+//       limit: limitNumber,
+//       totalPages: Math.ceil(totalPatients / limitNumber),
+//       data: fetchPatient,
+//     });
+
+//   } catch (error) {
+//     console.error(error);
+//     return res.status(500).json({ status: "0", message: error.message });
+//   }
+// };
+
+
+
 
 exports.bookAppoinmentForPatient = async (req, res) => {
     try {
@@ -547,6 +659,7 @@ exports.bookAppoinmentForPatient = async (req, res) => {
         })
     }
 }
+
 // exports.getAllDoctorAppoinment = async (req, res) => {
 //     try {
 //         const { doctor_id, appointmentDate, page = 1, limit = 10 } = req.body || {};
@@ -568,11 +681,12 @@ exports.bookAppoinmentForPatient = async (req, res) => {
 //             .populate({
 //                 path: "doctor_id",
 //                 select:
-//                     "name email phone role qualification specialization consultationPrice appointmentPrice department",
+//                     "name email phone role qualification specialization consultationPrice appointmentPrice department hospital_id",
 //                 populate: [
 //                     { path: "specialization", select: "name" },
 //                     { path: "qualification", select: "name" },
 //                     { path: "department", select: "name" },
+//                     { path: "hospital_id", select: "hospital_name" },
 //                 ],
 //             })
 //             .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
@@ -587,20 +701,18 @@ exports.bookAppoinmentForPatient = async (req, res) => {
 //         if (validAppointments.length === 0) {
 //             return res.status(400).json({
 //                 status: "0",
-//                 message:
-//                     "No valid appointments found. Doctor does not exist in User table.",
+//                 message: "No valid appointments found. Doctor does not exist in User table.",
 //             });
 //         }
 
-//         // 🔹 Add lastVisitDate for each patient
 //         const transformedAppointments = await Promise.all(
 //             validAppointments.map(async (app) => {
 //                 const doctor = app.doctor_id;
 
-//                 // Find patient's last visit (excluding current appointment)
+//                 // Find last visit for same patient
 //                 const lastVisit = await BookAppoinment.findOne({
 //                     patient_id: app.patient_id._id,
-//                     _id: { $ne: app._id }, // exclude current record
+//                     _id: { $ne: app._id },
 //                 })
 //                     .sort({ appointmentDate: -1 })
 //                     .select("appointmentDate");
@@ -612,6 +724,7 @@ exports.bookAppoinmentForPatient = async (req, res) => {
 //                         specialization: doctor.specialization?.map((s) => s.name) || [],
 //                         qualification: doctor.qualification?.map((q) => q.name) || [],
 //                         department: doctor.department?.name || null,
+//                         hospitalName: doctor.hospital_id?.name || null, // 👈 include hospital name here
 //                     },
 //                     lastVisitDate: lastVisit ? lastVisit.appointmentDate : null,
 //                 };
@@ -636,93 +749,106 @@ exports.bookAppoinmentForPatient = async (req, res) => {
 // };
 
 exports.getAllDoctorAppoinment = async (req, res) => {
-    try {
-        const { doctor_id, appointmentDate, page = 1, limit = 10 } = req.body || {};
-        let filter = {};
+  try {
+    const { doctor_id, appointmentDate, page = 1, limit = 10 } = req.body || {};
+    const role = req.role;
+    const userId = req.userId;
 
-        if (doctor_id && mongoose.Types.ObjectId.isValid(doctor_id)) {
-            filter.doctor_id = doctor_id;
-        }
+    let filter = {};
 
-        if (appointmentDate) {
-            filter.appointmentDate = appointmentDate;
-        }
+    // Role-based filtering
+    if (role === "doctor") {
+      filter.doctor_id = userId;
+    } 
+    else if (role === "patient") {
+      filter.patient_id = userId;
+    } 
+    else if (role === "nurse") {
+      // Nurse: fetch appointments for doctors in nurse's hospital
+      const nurse = await User.findById(userId);
+      if (!nurse) return res.status(404).json({ status: "0", message: "Nurse not found" });
 
-        const skip = (parseInt(page) - 1) * parseInt(limit);
+      const hospitalId = nurse.hospital_id;
+      const doctorsInHospital = await User.find({ role: "doctor", hospital_id: hospitalId }).select("_id");
+      const doctorIds = doctorsInHospital.map(d => d._id);
 
-        const totalAppointments = await BookAppoinment.countDocuments(filter);
+      if (doctorIds.length === 0) {
+        return res.status(404).json({ status: "0", message: "No doctors found in nurse's hospital" });
+      }
 
-        const fetchAllAppointments = await BookAppoinment.find(filter)
-            .populate({
-                path: "doctor_id",
-                select:
-                    "name email phone role qualification specialization consultationPrice appointmentPrice department hospital_id",
-                populate: [
-                    { path: "specialization", select: "name" },
-                    { path: "qualification", select: "name" },
-                    { path: "department", select: "name" },
-                    { path: "hospital_id", select: "hospital_name" },
-                ],
-            })
-            .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(parseInt(limit));
-
-        const validAppointments = fetchAllAppointments.filter(
-            (app) => app.doctor_id && app.doctor_id._id
-        );
-
-        if (validAppointments.length === 0) {
-            return res.status(400).json({
-                status: "0",
-                message: "No valid appointments found. Doctor does not exist in User table.",
-            });
-        }
-
-        const transformedAppointments = await Promise.all(
-            validAppointments.map(async (app) => {
-                const doctor = app.doctor_id;
-
-                // Find last visit for same patient
-                const lastVisit = await BookAppoinment.findOne({
-                    patient_id: app.patient_id._id,
-                    _id: { $ne: app._id },
-                })
-                    .sort({ appointmentDate: -1 })
-                    .select("appointmentDate");
-
-                return {
-                    ...app.toObject(),
-                    doctor_id: {
-                        ...doctor.toObject(),
-                        specialization: doctor.specialization?.map((s) => s.name) || [],
-                        qualification: doctor.qualification?.map((q) => q.name) || [],
-                        department: doctor.department?.name || null,
-                        hospitalName: doctor.hospital_id?.name || null, // 👈 include hospital name here
-                    },
-                    lastVisitDate: lastVisit ? lastVisit.appointmentDate : null,
-                };
-            })
-        );
-
-        return res.status(200).json({
-            status: "1",
-            message: "Appointment(s) fetched successfully",
-            totalCount: totalAppointments,
-            page: parseInt(page),
-            limit: parseInt(limit),
-            totalPages: Math.ceil(totalAppointments / limit),
-            data: transformedAppointments,
-        });
-    } catch (error) {
-        return res.status(500).json({
-            status: "0",
-            message: error.message,
-        });
+      filter.doctor_id = { $in: doctorIds };
     }
-};
 
+    // Optional filters
+    if (doctor_id) filter.doctor_id = doctor_id;
+    if (appointmentDate) filter.appointmentDate = appointmentDate;
+
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    const totalAppointments = await BookAppoinment.countDocuments(filter);
+
+    const appointments = await BookAppoinment.find(filter)
+      .populate({
+        path: "doctor_id",
+        select:
+          "name email phone role qualification specialization consultationPrice appointmentPrice department hospital_id",
+        populate: [
+          { path: "specialization", select: "name" },
+          { path: "qualification", select: "name" },
+          { path: "department", select: "department_name" },
+          { path: "hospital_id", select: "hospital_name" },
+        ],
+      })
+      .populate("patient_id", "name email phone code relation age dob bloodGroup gender")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit));
+
+    if (!appointments.length) {
+      return res.status(404).json({ status: "0", message: "No appointments found" });
+    }
+
+    // Transform appointments
+    const transformedAppointments = await Promise.all(
+      appointments.map(async app => {
+        const doctor = app.doctor_id;
+
+        const lastVisit = await BookAppoinment.findOne({
+          patient_id: app.patient_id._id,
+          _id: { $ne: app._id },
+        })
+          .sort({ appointmentDate: -1 })
+          .select("appointmentDate");
+
+        return {
+          ...app.toObject(),
+          doctor_id: {
+            ...doctor.toObject(),
+            specialization: doctor.specialization?.map(s => s.name) || [],
+            qualification: doctor.qualification?.map(q => q.name) || [],
+            department: doctor.department?.name || null,
+            hospitalName: doctor.hospital_id?.hospital_name || null,
+          },
+          lastVisitDate: lastVisit ? lastVisit.appointmentDate : null,
+        };
+      })
+    );
+
+    return res.status(200).json({
+      status: "1",
+      message: "Appointments fetched successfully",
+      totalCount: totalAppointments,
+      page: parseInt(page),
+      limit: parseInt(limit),
+      totalPages: Math.ceil(totalAppointments / limit),
+      data: transformedAppointments,
+    });
+
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ status: "0", message: error.message });
+  }
+};
 
 exports.addDoctorLeave = async (req, res) => {
     try {

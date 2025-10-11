@@ -309,98 +309,193 @@ exports.getLinesBasedOnPrescription = async (req, res) => {
 }
 
 exports.getDoctorsByDate = async (req, res) => {
-    try {
-        if (!req.body) {
-            return res.status(400).json({
-                status: "0",
-                message: "Request body must not be empty. Please provide required field(s)"
-            });
-        }
+  try {
+    const { date } = req.body; // YYYY-MM-DD
+    const role = req.role;
+    const userId = req.userId;
 
-        const { date } = req.body; // format: YYYY-MM-DD
-
-        if (!date) {
-            return res.status(400).json({ success: false, message: "Date is required" });
-        }
-
-        const dayName = moment(date, "YYYY-MM-DD").tz("Asia/Kolkata").format("dddd");
-
-        // Doctors on leave
-        const leaveDoctorIds = await DoctorLeave.find({ leave_date: date }).distinct("doctor_id");
-
-        const schedules = await DoctorSchedule.find({
-            day_of_week: dayName,
-            doctor_id: { $nin: leaveDoctorIds }
-        })
-            .populate({
-                path: "doctor_id",
-                select: "name email phone role qualification specialization consultationPrice appointmentPrice department",
-                populate: [
-                    { path: "specialization", select: "name" },
-                    { path: "qualification", select: "name" },
-                    { path: "department", select: "name" }
-                ]
-            })
-            .populate("hospital_id", "name address");
-
-        // Group doctors
-        const doctorMap = {};
-
-        for (const schedule of schedules) {
-            const slots = [];
-            const start = moment(`${date} ${schedule.available_from}`, "YYYY-MM-DD hh:mm A");
-            const end = moment(`${date} ${schedule.available_to}`, "YYYY-MM-DD hh:mm A");
-
-            while (start < end) {
-                slots.push(start.format("HH:mm"));
-                start.add(schedule.slot_duration, "minutes");
-            }
-
-            const doctorId = schedule.doctor_id._id.toString();
-
-            if (!doctorMap[doctorId]) {
-                doctorMap[doctorId] = {
-                    doctor: {
-                        ...schedule.doctor_id.toObject(),
-                        specialization: schedule.doctor_id.specialization.map(s => s.name),
-                        qualification: schedule.doctor_id.qualification.map(q => q.name),
-                        department: schedule.doctor_id.department?.name || null
-                    },
-                    hospital: schedule.hospital_id,
-                    day: dayName,
-                    appointment_type: schedule.appointment_type,
-                    slot_duration: schedule.slot_duration,
-                    location: schedule.location,
-                    slots: []
-                };
-            }
-
-            // Merge slots
-            doctorMap[doctorId].slots.push(...slots);
-        }
-
-        const result = Object.values(doctorMap);
-
-        if (result.length === 0) {
-            return res.status(400).json({
-                status: "0",
-                message: "No doctors available (either no schedule or on leave)"
-            });
-        }
-
-        return res.status(200).json({
-            success: true,
-            date,
-            day: dayName,
-            count: result.length,
-            doctors: result
-        });
-
-
-    } catch (error) {
-        return res.status(500).json({ success: false, message: error.message });
+    if (!date) {
+      return res.status(400).json({ status: "0", message: "Date is required" });
     }
+
+    const dayName = moment(date, "YYYY-MM-DD").tz("Asia/Kolkata").format("dddd");
+
+    // 1️⃣ Get hospital_id for nurse or hospital roles
+    let hospitalIdFilter = {};
+    if (role === "hospital" || role === "nurse") {
+      const user = await User.findById(userId);
+      if (!user) return res.status(404).json({ status: "0", message: "User not found" });
+      hospitalIdFilter.hospital_id = user.hospital_id;
+    }
+
+    // 2️⃣ Get doctors on leave
+    const leaveDoctorIds = await DoctorLeave.find({ leave_date: date }).distinct("doctor_id");
+
+    // 3️⃣ Fetch schedules filtered by day and hospital (if hospitalIdFilter exists)
+    const schedules = await DoctorSchedule.find({
+      day_of_week: dayName,
+      doctor_id: { $nin: leaveDoctorIds },
+      ...hospitalIdFilter
+    })
+      .populate({
+        path: "doctor_id",
+        select: "name email phone role qualification specialization consultationPrice appointmentPrice department hospital_id",
+        populate: [
+          { path: "specialization", select: "name" },
+          { path: "qualification", select: "name" },
+          { path: "department", select: "name" }
+        ]
+      })
+      .populate("hospital_id", "hospital_name address");
+
+    // 4️⃣ Group doctors and generate slots
+    const doctorMap = {};
+
+    for (const schedule of schedules) {
+      const slots = [];
+      const start = moment(`${date} ${schedule.available_from}`, "YYYY-MM-DD hh:mm A");
+      const end = moment(`${date} ${schedule.available_to}`, "YYYY-MM-DD hh:mm A");
+
+      while (start < end) {
+        slots.push(start.format("HH:mm"));
+        start.add(schedule.slot_duration, "minutes");
+      }
+
+      const doctorId = schedule.doctor_id._id.toString();
+
+      if (!doctorMap[doctorId]) {
+        doctorMap[doctorId] = {
+          doctor: {
+            ...schedule.doctor_id.toObject(),
+            specialization: schedule.doctor_id.specialization.map(s => s.name),
+            qualification: schedule.doctor_id.qualification.map(q => q.name),
+            department: schedule.doctor_id.department?.name || null
+          },
+          hospital: schedule.hospital_id,
+          day: dayName,
+          appointment_type: schedule.appointment_type,
+          slot_duration: schedule.slot_duration,
+          location: schedule.location,
+          slots: []
+        };
+      }
+
+      doctorMap[doctorId].slots.push(...slots);
+    }
+
+    const result = Object.values(doctorMap);
+
+    if (result.length === 0) {
+      return res.status(400).json({ status: "0", message: "No doctors available (either no schedule or on leave)" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      date,
+      day: dayName,
+      count: result.length,
+      doctors: result
+    });
+
+  } catch (error) {
+    return res.status(500).json({ status: "0", message: error.message });
+  }
 };
+
+
+// exports.getDoctorsByDate = async (req, res) => {
+//     try {
+//         if (!req.body) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Request body must not be empty. Please provide required field(s)"
+//             });
+//         }
+
+//         const { date } = req.body; // format: YYYY-MM-DD
+
+//         if (!date) {
+//             return res.status(400).json({ success: false, message: "Date is required" });
+//         }
+
+//         const dayName = moment(date, "YYYY-MM-DD").tz("Asia/Kolkata").format("dddd");
+
+//         // Doctors on leave
+//         const leaveDoctorIds = await DoctorLeave.find({ leave_date: date }).distinct("doctor_id");
+
+//         const schedules = await DoctorSchedule.find({
+//             day_of_week: dayName,
+//             doctor_id: { $nin: leaveDoctorIds }
+//         })
+//             .populate({
+//                 path: "doctor_id",
+//                 select: "name email phone role qualification specialization consultationPrice appointmentPrice department",
+//                 populate: [
+//                     { path: "specialization", select: "name" },
+//                     { path: "qualification", select: "name" },
+//                     { path: "department", select: "name" }
+//                 ]
+//             })
+//             .populate("hospital_id", "name address");
+
+//         // Group doctors
+//         const doctorMap = {};
+
+//         for (const schedule of schedules) {
+//             const slots = [];
+//             const start = moment(`${date} ${schedule.available_from}`, "YYYY-MM-DD hh:mm A");
+//             const end = moment(`${date} ${schedule.available_to}`, "YYYY-MM-DD hh:mm A");
+
+//             while (start < end) {
+//                 slots.push(start.format("HH:mm"));
+//                 start.add(schedule.slot_duration, "minutes");
+//             }
+
+//             const doctorId = schedule.doctor_id._id.toString();
+
+//             if (!doctorMap[doctorId]) {
+//                 doctorMap[doctorId] = {
+//                     doctor: {
+//                         ...schedule.doctor_id.toObject(),
+//                         specialization: schedule.doctor_id.specialization.map(s => s.name),
+//                         qualification: schedule.doctor_id.qualification.map(q => q.name),
+//                         department: schedule.doctor_id.department?.name || null
+//                     },
+//                     hospital: schedule.hospital_id,
+//                     day: dayName,
+//                     appointment_type: schedule.appointment_type,
+//                     slot_duration: schedule.slot_duration,
+//                     location: schedule.location,
+//                     slots: []
+//                 };
+//             }
+
+//             // Merge slots
+//             doctorMap[doctorId].slots.push(...slots);
+//         }
+
+//         const result = Object.values(doctorMap);
+
+//         if (result.length === 0) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "No doctors available (either no schedule or on leave)"
+//             });
+//         }
+
+//         return res.status(200).json({
+//             success: true,
+//             date,
+//             day: dayName,
+//             count: result.length,
+//             doctors: result
+//         });
+
+
+//     } catch (error) {
+//         return res.status(500).json({ success: false, message: error.message });
+//     }
+// };
 
 exports.getAppoinmentBasedOnPatient = async (req, res) => {
     try {
@@ -749,33 +844,27 @@ exports.getDoctorPayments = async (req, res) => {
     }
 };
 
-
-
 exports.getPaymentHistory = async (req, res) => {
   try {
-    const  role = req.role;
-    
-    const { date, doctor_id, patient_id, hospital_id } = req.body;
+    const role = req.role;
+    const { fromDate, toDate, doctor_id, patient_id, hospital_id } = req.body;
 
-    if (!date) {
-      return res.status(400).json({ success: false, message: "Date is required" });
-    }
+    if (!fromDate) return res.status(400).json({ success: false, message: "From date is required" });
 
-    // Convert date to start and end of day
-    const startOfDay = moment(date).startOf('day').tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
-    const endOfDay = moment(date).endOf('day').tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+    const start = moment(fromDate).startOf('day').tz("Asia/Kolkata").toDate();
+    const end = toDate ? moment(toDate).endOf('day').tz("Asia/Kolkata").toDate() : moment(fromDate).endOf('day').tz("Asia/Kolkata").toDate();
 
-    let filter = {
-      createdAt: { $gte: startOfDay, $lte: endOfDay }
+    let filter = { createdAt: { $gte: start, $lte: end } };
+
+    const getDoctorIdsByHospital = async (hospitalId) => {
+      const doctors = await User.find({ hospital_id: hospitalId, role: "doctor" }).select("_id");
+      return doctors.map(d => d._id);
     };
 
     switch (role) {
       case "hospital":
-        if (!hospital_id) {
-          return res.status(400).json({ success: false, message: "Hospital ID required" });
-        }
-        const doctorsInHospital = await User.find({ hospital_id, role: "doctor" }).select("_id");
-        filter.doctor_id = { $in: doctorsInHospital.map(d => d._id) };
+        if (!hospital_id) return res.status(400).json({ success: false, message: "Hospital ID required" });
+        filter.doctor_id = { $in: await getDoctorIdsByHospital(hospital_id) };
         break;
 
       case "doctor":
@@ -787,20 +876,12 @@ exports.getPaymentHistory = async (req, res) => {
         break;
 
       case "nurse":
-        if (doctor_id) {
-          filter.doctor_id = doctor_id; 
-        } else if (hospital_id) {
-          const doctors = await User.find({ hospital_id, role: "doctor" }).select("_id");
-          filter.doctor_id = { $in: doctors.map(d => d._id) };
-        }
+        if (doctor_id) filter.doctor_id = doctor_id;
+        else if (hospital_id) filter.doctor_id = { $in: await getDoctorIdsByHospital(hospital_id) };
         break;
 
       case "admin":
-      
-        if (hospital_id) {
-          const doctors = await User.find({ hospital_id, role: "doctor" }).select("_id");
-          filter.doctor_id = { $in: doctors.map(d => d._id) };
-        }
+        if (hospital_id) filter.doctor_id = { $in: await getDoctorIdsByHospital(hospital_id) };
         if (doctor_id) filter.doctor_id = doctor_id;
         if (patient_id) filter.patient_id = patient_id;
         break;
@@ -814,16 +895,91 @@ exports.getPaymentHistory = async (req, res) => {
       .populate("patient_id", "name code")
       .populate("appointment_id", "appointmentDate code");
 
-    if (payments.length === 0) {
-        return res.status(400).json({ success: false, message: "No payments found" });
-        }
+    if (!payments.length) return res.status(400).json({ success: false, message: "No payments found" });
 
     res.json({ success: true, data: payments });
+
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+
+
+// exports.getPaymentHistory = async (req, res) => {
+//   try {
+//     const  role = req.role;
+    
+//     const { date, doctor_id, patient_id, hospital_id } = req.body;
+
+//     if (!date) {
+//       return res.status(400).json({ success: false, message: "Date is required" });
+//     }
+
+//     // Convert date to start and end of day
+//     const startOfDay = moment(date).startOf('day').tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+//     const endOfDay = moment(date).endOf('day').tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+
+//     let filter = {
+//       createdAt: { $gte: startOfDay, $lte: endOfDay }
+//     };
+
+//     switch (role) {
+//       case "hospital":
+//         if (!hospital_id) {
+//           return res.status(400).json({ success: false, message: "Hospital ID required" });
+//         }
+//         const doctorsInHospital = await User.find({ hospital_id, role: "doctor" }).select("_id");
+//         filter.doctor_id = { $in: doctorsInHospital.map(d => d._id) };
+//         break;
+
+//       case "doctor":
+//         filter.doctor_id = req.userId;
+//         break;
+
+//       case "patient":
+//         filter.patient_id = req.userId;
+//         break;
+
+//       case "nurse":
+//         if (doctor_id) {
+//           filter.doctor_id = doctor_id; 
+//         } else if (hospital_id) {
+//           const doctors = await User.find({ hospital_id, role: "doctor" }).select("_id");
+//           filter.doctor_id = { $in: doctors.map(d => d._id) };
+//         }
+//         break;
+
+//       case "admin":
+      
+//         if (hospital_id) {
+//           const doctors = await User.find({ hospital_id, role: "doctor" }).select("_id");
+//           filter.doctor_id = { $in: doctors.map(d => d._id) };
+//         }
+//         if (doctor_id) filter.doctor_id = doctor_id;
+//         if (patient_id) filter.patient_id = patient_id;
+//         break;
+
+//       default:
+//         return res.status(403).json({ success: false, message: "Invalid role" });
+//     }
+
+//     const payments = await Payment.find(filter)
+//       .populate("doctor_id", "name code")
+//       .populate("patient_id", "name code")
+//       .populate("appointment_id", "appointmentDate code");
+
+//     if (payments.length === 0) {
+//         return res.status(400).json({ success: false, message: "No payments found" });
+//         }
+
+//     res.json({ success: true, data: payments });
+//   } catch (error) {
+//     console.error(error);
+//     res.status(500).json({ success: false, message: error.message });
+//   }
+// };
 
 
 

@@ -44,7 +44,7 @@ router.route('/getLinesBasedOnPrescription')
 })
 
 router.route('/getDoctorsByDate')
-.post(verifyToken,checkPermission('add_patient','book_appointment'),doctor_controller.getDoctorsByDate)
+.post(verifyToken,checkPermission('add_patient','book_appointment','full_access'),doctor_controller.getDoctorsByDate)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
