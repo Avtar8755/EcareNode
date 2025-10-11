@@ -1328,55 +1328,62 @@ exports.getAllDoctorPatients = async (req, res) => {
 
 exports.getAllHospitalDoctor = async (req, res) => {
   try {
+    const role = req.role;
+    const userId = req.userId;
+    const { hospital_id, doctor_id } = req.body; // destructure both
 
-    if (!req.body) {
-      return res.status(400).json({
-        status: "0",
-        message: "Request body is emplty.Please provide require fields"
-      })
+    let targetHospitalId;
+
+    if (role === "admin") {
+      targetHospitalId =
+    typeof hospital_id === "object" && hospital_id.hospital_id
+      ? hospital_id.hospital_id
+      : hospital_id;
+    
+      //targetHospitalId = hospital_id;
+    } else if (role === "hospital" || role === "nurse") {
+      // Hospital/Nurse: get hospital_id from token
+      const user = await User.findById(userId);
+      if (!user || !user.hospital_id)
+        return res.status(400).json({ status: "0", message: "Hospital not found for user" });
+
+      targetHospitalId = user.hospital_id;
+    } else {
+      return res.status(403).json({ status: "0", message: "Unauthorized role" });
     }
-    const { hospital_id } = req.body;
 
-    if (!hospital_id || !mongoose.Types.ObjectId.isValid(hospital_id)) {
-      return res.status(400).json({
-        status: "0",
-        message: "Invalid or missing Hospital ID",
-      });
-    }
-
-    const existsHospital = await Hospital.findById(hospital_id);
+    const existsHospital = await Hospital.findById(targetHospitalId);
     if (!existsHospital) {
-      return res.status(404).json({
-        status: "0",
-        message: "Hospital not found",
-      });
+      return res.status(404).json({ status: "0", message: "Hospital not found" });
     }
 
-    const doctors = await User.find({
-      hospital_id: hospital_id,
-      role: "doctor",
-      isActive: true,
-    }).select('-password -__v').populate({ path: 'hospital_id', select: 'hospital_name' })
+    // Build doctor filter
+    const doctorFilter = { hospital_id: targetHospitalId, role: "doctor", isActive: true };
+
+    // Admin can optionally filter by doctor_id
+    if (role === "admin" && doctor_id && mongoose.Types.ObjectId.isValid(doctor_id)) {
+      doctorFilter._id = doctor_id;
+    }
+
+    const doctors = await User.find(doctorFilter)
+      .select('-password -__v')
+      .populate({ path: 'hospital_id', select: 'hospital_name' })
       .populate({ path: 'qualification', select: 'name' })
       .populate({ path: 'specialization', select: 'name' })
       .populate({ path: 'createdBy', select: 'name' })
       .populate({ path: 'department', select: 'department_name' })
       .populate({ path: 'updatedBy', select: 'name' });
 
-    if (!doctors) {
-      return res.status(400).json({
-        status: "0",
-        message: "Doctors not found",
-      })
+    if (!doctors || doctors.length === 0) {
+      return res.status(404).json({ status: "0", message: "Doctors not found" });
     }
 
-     const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
     const doctorsWithImageUrl = doctors.map(doc => ({
       ...doc._doc,
       certificate: doc.certificate ? `${baseUrl}${doc.certificate}` : null,
       qualification: doc.qualification.map(q => q.name),
       specialization: doc.specialization.map(s => s.name),
-      // department: doc.department ? doc.department.name : null
     }));
 
     return res.status(200).json({
@@ -1384,14 +1391,150 @@ exports.getAllHospitalDoctor = async (req, res) => {
       message: "Doctors fetched successfully",
       data: doctorsWithImageUrl,
     });
+
   } catch (error) {
     console.error("Error fetching doctors:", error);
-    return res.status(500).json({
-      status: "0",
-      message: "Internal server error",
-    });
+    return res.status(500).json({ status: "0", message: "Internal server error" });
   }
 };
+
+
+// exports.getAllHospitalDoctor = async (req, res) => {
+//   try {
+//     const role = req.role;
+//     const userId = req.userId;
+//     const { hospital_id } = req.body;
+
+//     let targetHospitalId;
+
+//     if (role === "admin") {
+//       // Admin: hospital_id must be provided
+//       if (!hospital_id || !mongoose.Types.ObjectId.isValid(hospital_id)) {
+//         return res.status(400).json({ status: "0", message: "Invalid or missing Hospital ID" });
+//       }
+//       targetHospitalId = hospital_id;
+//     } else if (role === "hospital" || role === "nurse") {
+//       // Hospital/Nurse: get hospital_id from token
+//       const user = await User.findById(userId);
+//       if (!user || !user.hospital_id)
+//         return res.status(400).json({ status: "0", message: "Hospital not found for user" });
+
+//       targetHospitalId = user.hospital_id;
+//     } else {
+//       return res.status(403).json({ status: "0", message: "Unauthorized role" });
+//     }
+
+//     const existsHospital = await Hospital.findById(targetHospitalId);
+//     if (!existsHospital) {
+//       return res.status(404).json({ status: "0", message: "Hospital not found" });
+//     }
+
+//     // Build doctor filter
+//     const doctorFilter = { hospital_id: targetHospitalId, role: "doctor", isActive: true };
+//     if (role === "admin" && doctor_id) doctorFilter._id = doctor_id; // Admin can filter by doctor
+
+//     const doctors = await User.find(doctorFilter)
+//       .select('-password -__v')
+//       .populate({ path: 'hospital_id', select: 'hospital_name' })
+//       .populate({ path: 'qualification', select: 'name' })
+//       .populate({ path: 'specialization', select: 'name' })
+//       .populate({ path: 'createdBy', select: 'name' })
+//       .populate({ path: 'department', select: 'department_name' })
+//       .populate({ path: 'updatedBy', select: 'name' });
+
+//     if (!doctors || doctors.length === 0) {
+//       return res.status(404).json({ status: "0", message: "Doctors not found" });
+//     }
+
+//     const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const doctorsWithImageUrl = doctors.map(doc => ({
+//       ...doc._doc,
+//       certificate: doc.certificate ? `${baseUrl}${doc.certificate}` : null,
+//       qualification: doc.qualification.map(q => q.name),
+//       specialization: doc.specialization.map(s => s.name),
+//     }));
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Doctors fetched successfully",
+//       data: doctorsWithImageUrl,
+//     });
+//   } catch (error) {
+//     console.error("Error fetching doctors:", error);
+//     return res.status(500).json({ status: "0", message: "Internal server error" });
+//   }
+// };
+
+
+// exports.getAllHospitalDoctor = async (req, res) => {
+//   try {
+
+//     if (!req.body) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Request body is emplty.Please provide require fields"
+//       })
+//     }
+//     const { hospital_id } = req.body;
+//     if(hospital_id){
+//  if (!hospital_id || !mongoose.Types.ObjectId.isValid(hospital_id)) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Invalid or missing Hospital ID",
+//       });
+//     }
+//     }
+
+   
+
+//     const existsHospital = await Hospital.findById(hospital_id);
+//     if (!existsHospital) {
+//       return res.status(404).json({
+//         status: "0",
+//         message: "Hospital not found",
+//       });
+//     }
+
+//     const doctors = await User.find({
+//       hospital_id: hospital_id,
+//       role: "doctor",
+//       isActive: true,
+//     }).select('-password -__v').populate({ path: 'hospital_id', select: 'hospital_name' })
+//       .populate({ path: 'qualification', select: 'name' })
+//       .populate({ path: 'specialization', select: 'name' })
+//       .populate({ path: 'createdBy', select: 'name' })
+//       .populate({ path: 'department', select: 'department_name' })
+//       .populate({ path: 'updatedBy', select: 'name' });
+
+//     if (!doctors) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Doctors not found",
+//       })
+//     }
+
+//      const baseUrl = `${req.protocol}://${req.get('host')}`;
+//     const doctorsWithImageUrl = doctors.map(doc => ({
+//       ...doc._doc,
+//       certificate: doc.certificate ? `${baseUrl}${doc.certificate}` : null,
+//       qualification: doc.qualification.map(q => q.name),
+//       specialization: doc.specialization.map(s => s.name),
+//       // department: doc.department ? doc.department.name : null
+//     }));
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Doctors fetched successfully",
+//       data: doctorsWithImageUrl,
+//     });
+//   } catch (error) {
+//     console.error("Error fetching doctors:", error);
+//     return res.status(500).json({
+//       status: "0",
+//       message: "Internal server error",
+//     });
+//   }
+// };
 
 exports.getAllDoctorList = async (req, res) => {
   try {
@@ -1399,6 +1542,7 @@ exports.getAllDoctorList = async (req, res) => {
     const userId = req.userId;
 
     let doctorFilter = { role: "doctor", isActive: true };
+
 
     if (role === "hospital" || role === "nurse") {
       // Get hospital_id from logged-in user
