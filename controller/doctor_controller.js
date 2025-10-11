@@ -844,50 +844,52 @@ exports.getDoctorPayments = async (req, res) => {
     }
 };
 
+
 exports.getPaymentHistory = async (req, res) => {
   try {
+    const { fromDate, toDate, doctor_id } = req.body;
+    const userId = req.userId;
     const role = req.role;
-    const { fromDate, toDate, doctor_id, patient_id, hospital_id } = req.body;
 
-    if (!fromDate) return res.status(400).json({ success: false, message: "From date is required" });
+    // Date strings
+    const start = fromDate
+      ? moment(fromDate).startOf("day").tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss")
+      : moment().startOf("day").tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
 
-    const start = moment(fromDate).startOf('day').tz("Asia/Kolkata").toDate();
-    const end = toDate ? moment(toDate).endOf('day').tz("Asia/Kolkata").toDate() : moment(fromDate).endOf('day').tz("Asia/Kolkata").toDate();
+    const end = toDate
+      ? moment(toDate).endOf("day").tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss")
+      : moment().endOf("day").tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
 
     let filter = { createdAt: { $gte: start, $lte: end } };
 
-    const getDoctorIdsByHospital = async (hospitalId) => {
-      const doctors = await User.find({ hospital_id: hospitalId, role: "doctor" }).select("_id");
-      return doctors.map(d => d._id);
-    };
+    if (role === "admin") {
+      if (doctor_id) filter.doctor_id = doctor_id;
+    } else if (role === "hospital") {
+      const hospital = await User.findById(userId);
+      if (!hospital || !hospital.hospital_id)
+        return res.status(400).json({ success: false, message: "Hospital not found" });
 
-    switch (role) {
-      case "hospital":
-        if (!hospital_id) return res.status(400).json({ success: false, message: "Hospital ID required" });
-        filter.doctor_id = { $in: await getDoctorIdsByHospital(hospital_id) };
-        break;
+      if (doctor_id) filter.doctor_id = doctor_id;
+      else {
+        const doctors = await User.find({ hospital_id: hospital.hospital_id, role: "doctor" }).select("_id");
+        filter.doctor_id = { $in: doctors.map(d => d._id) };
+      }
+    } else if (role === "nurse") {
+      const nurse = await User.findById(userId);
+      if (!nurse || !nurse.hospital_id)
+        return res.status(400).json({ success: false, message: "Nurse's hospital not found" });
 
-      case "doctor":
-        filter.doctor_id = req.userId;
-        break;
-
-      case "patient":
-        filter.patient_id = req.userId;
-        break;
-
-      case "nurse":
-        if (doctor_id) filter.doctor_id = doctor_id;
-        else if (hospital_id) filter.doctor_id = { $in: await getDoctorIdsByHospital(hospital_id) };
-        break;
-
-      case "admin":
-        if (hospital_id) filter.doctor_id = { $in: await getDoctorIdsByHospital(hospital_id) };
-        if (doctor_id) filter.doctor_id = doctor_id;
-        if (patient_id) filter.patient_id = patient_id;
-        break;
-
-      default:
-        return res.status(403).json({ success: false, message: "Invalid role" });
+      if (doctor_id) filter.doctor_id = doctor_id;
+      else {
+        const doctors = await User.find({ hospital_id: nurse.hospital_id, role: "doctor" }).select("_id");
+        filter.doctor_id = { $in: doctors.map(d => d._id) };
+      }
+    } else if (role === "doctor") {
+      filter.doctor_id = userId;
+    } else if (role === "patient") {
+      filter.patient_id = userId;
+    } else {
+      return res.status(403).json({ success: false, message: "Unauthorized role" });
     }
 
     const payments = await Payment.find(filter)
@@ -895,74 +897,55 @@ exports.getPaymentHistory = async (req, res) => {
       .populate("patient_id", "name code")
       .populate("appointment_id", "appointmentDate code");
 
-    if (!payments.length) return res.status(400).json({ success: false, message: "No payments found" });
-
-    res.json({ success: true, data: payments });
-
+    return res.json({ success: true, data: payments });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
 
 
+
 // exports.getPaymentHistory = async (req, res) => {
 //   try {
-//     const  role = req.role;
-    
-//     const { date, doctor_id, patient_id, hospital_id } = req.body;
+//     const { fromDate, toDate, hospital_id, doctor_id } = req.body;
+//     const user = req.userId; // Token se aaya hua user info
+//     const role = user.role;
 
-//     if (!date) {
-//       return res.status(400).json({ success: false, message: "Date is required" });
-//     }
-
-//     // Convert date to start and end of day
-//     const startOfDay = moment(date).startOf('day').tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
-//     const endOfDay = moment(date).endOf('day').tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+//     // Default date = current date if not provided
+//     const start = fromDate
+//       ? moment(fromDate).startOf("day").tz("Asia/Kolkata").toDate()
+//       : moment().startOf("day").tz("Asia/Kolkata").toDate();
+//     const end = toDate
+//       ? moment(toDate).endOf("day").tz("Asia/Kolkata").toDate()
+//       : moment().endOf("day").tz("Asia/Kolkata").toDate();
 
 //     let filter = {
-//       createdAt: { $gte: startOfDay, $lte: endOfDay }
+//       createdAt: {
+//         $gte: moment(start).format("YYYY-MM-DD HH:mm:ss"),
+//         $lte: moment(end).format("YYYY-MM-DD HH:mm:ss"),
+//       },
 //     };
 
-//     switch (role) {
-//       case "hospital":
-//         if (!hospital_id) {
-//           return res.status(400).json({ success: false, message: "Hospital ID required" });
-//         }
-//         const doctorsInHospital = await User.find({ hospital_id, role: "doctor" }).select("_id");
-//         filter.doctor_id = { $in: doctorsInHospital.map(d => d._id) };
-//         break;
-
-//       case "doctor":
-//         filter.doctor_id = req.userId;
-//         break;
-
-//       case "patient":
-//         filter.patient_id = req.userId;
-//         break;
-
-//       case "nurse":
-//         if (doctor_id) {
-//           filter.doctor_id = doctor_id; 
-//         } else if (hospital_id) {
-//           const doctors = await User.find({ hospital_id, role: "doctor" }).select("_id");
-//           filter.doctor_id = { $in: doctors.map(d => d._id) };
-//         }
-//         break;
-
-//       case "admin":
-      
-//         if (hospital_id) {
-//           const doctors = await User.find({ hospital_id, role: "doctor" }).select("_id");
-//           filter.doctor_id = { $in: doctors.map(d => d._id) };
-//         }
-//         if (doctor_id) filter.doctor_id = doctor_id;
-//         if (patient_id) filter.patient_id = patient_id;
-//         break;
-
-//       default:
-//         return res.status(403).json({ success: false, message: "Invalid role" });
+//     // Role-based filtering
+//     if (role === "admin") {
+//       // Admin: can filter by hospital/doctor if provided
+//       if (hospital_id) filter.hospital_id = hospital_id;
+//       if (doctor_id) filter.doctor_id = doctor_id;
+//     } else if (role === "doctor") {
+//       // Doctor: only see own payments
+//       filter.doctor_id = user;
+//     } else if (role === "nurse") {
+//       // Nurse: see all doctors in nurse's hospital
+//       filter.hospital_id = user;
+//       if (doctor_id) filter.doctor_id = doctor_id;
+//     } else if (role === "hospital") {
+//       // Hospital admin: see all doctors in hospital
+//       filter.hospital_id = user.hospital_id;
+//       if (doctor_id) filter.doctor_id = doctor_id;
+//     } else {
+//       return res.status(403).json({ success: false, message: "Unauthorized role" });
 //     }
 
 //     const payments = await Payment.find(filter)
@@ -970,16 +953,50 @@ exports.getPaymentHistory = async (req, res) => {
 //       .populate("patient_id", "name code")
 //       .populate("appointment_id", "appointmentDate code");
 
-//     if (payments.length === 0) {
-//         return res.status(400).json({ success: false, message: "No payments found" });
-//         }
-
-//     res.json({ success: true, data: payments });
+//     return res.json({ success: true, data: payments });
 //   } catch (error) {
 //     console.error(error);
 //     res.status(500).json({ success: false, message: error.message });
 //   }
 // };
+
+
+// exports.getPaymentHistory = async (req, res) => {
+//   try {
+//     const { fromDate, toDate, hospital_id, doctor_id } = req.body;
+
+//     if (!fromDate)
+//       return res.status(400).json({ success: false, message: "From date is required" });
+
+//     const start = moment(fromDate).startOf("day").tz("Asia/Kolkata").toDate();
+//     const end = toDate
+//       ? moment(toDate).endOf("day").tz("Asia/Kolkata").toDate()
+//       : moment(fromDate).endOf("day").tz("Asia/Kolkata").toDate();
+
+//     let filter = {
+//   createdAt: {
+//     $gte: moment(start).format("YYYY-MM-DD HH:mm:ss"),
+//     $lte: moment(end).format("YYYY-MM-DD HH:mm:ss")
+//   }
+// };
+
+
+//     if (hospital_id) filter.hospital_id = hospital_id;
+//     if (doctor_id) filter.doctor_id = doctor_id;
+
+//     const payments = await Payment.find(filter)
+//       .populate("doctor_id", "name code")
+//       .populate("patient_id", "name code")
+//       .populate("appointment_id", "appointmentDate code");
+
+//     return res.json({ success: true, data: payments });
+//   } catch (error) {
+//     console.error(error);
+//     res.status(500).json({ success: false, message: error.message });
+//   }
+// };
+
+
 
 
 

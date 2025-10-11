@@ -235,14 +235,29 @@ return res.status(200).json({
 exports.getAllHospitals = async (req, res) => {
   try {
     let { page = 1, limit = 10 } = req.query;
+    const role = req.role;
 
-    page = parseInt(page);
-    limit = parseInt(limit);
-
+    page = parseInt(page) || 1;
+    limit = parseInt(limit) || 10;
     const skip = (page - 1) * limit;
 
-    const totalHospital = await Hospital.countDocuments();
-    let getHospital = await Hospital.find().skip().limit().sort({ createdAt: -1 })
+    let filter = {};
+
+    if (role === "hospital") {
+      // Hospital role: sirf apne hospital ka data
+      const user = await User.findById(req.userId);
+      if (!user || !user.hospital_id) {
+        return res.status(404).json({ status: "0", message: "Hospital user or hospital not found" });
+      }
+      filter._id = user.hospital_id;
+    }
+
+    const totalHospital = await Hospital.countDocuments(filter);
+
+    let getHospital = await Hospital.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
 
     if (!getHospital.length) {
       return res.status(404).json({
@@ -250,15 +265,13 @@ exports.getAllHospitals = async (req, res) => {
         message: "No hospital found",
       });
     }
+
     const baseUrl = process.env.BASE_URL;
-    getHospital = getHospital.map(prescription => {
-      return {
-        ...prescription._doc,
-        logo: prescription.logo
-          ? `${baseUrl}${prescription.logo}`
-          : null
-      };
-    });
+    getHospital = getHospital.map(hospital => ({
+      ...hospital._doc,
+      logo: hospital.logo ? `${baseUrl}${hospital.logo}` : null
+    }));
+
     return res.status(200).json({
       status: "1",
       message: "Records fetched successfully",
@@ -268,14 +281,14 @@ exports.getAllHospitals = async (req, res) => {
       data: getHospital,
     });
 
-
   } catch (error) {
     return res.status(500).json({
       status: "0",
       message: error.message
-    })
+    });
   }
-}
+};
+
 
 exports.addDepartment = async (req, res) => {
   try {
@@ -343,11 +356,19 @@ exports.addDepartment = async (req, res) => {
 
 exports.getAllDepartment = async (req, res) => {
   try {
+      const role = req.role;
     let { page = 1, limit = 10, hospital_id } = req.body;
 
     page = parseInt(page) || 1;
     limit = parseInt(limit) || 10;
     const skip = (page - 1) * limit;
+    if (role === "hospital") {
+      const user = await User.findById(req.userId);
+      if (!user) {
+        return res.status(404).json({ status: "0", message: "Hospital user not found" });
+      }
+      hospital_id = user.hospital_id;
+    }
 
     let filter = {};
     if (hospital_id) {

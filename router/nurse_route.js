@@ -121,6 +121,14 @@ router.route('/getHealthReports')
             message:`Invalid request method. Use POST only, not ${req.method}`
         })
     })
+    router.route('/getDashboardStats')
+    .get(verifyToken,checkPermission('full_access','view_patients','view_prescription'),nurse_controller.getDashboardStats)
+    .all((req,res)=>{
+        return res.status(400).json({
+            status:"0",
+            message:`Invalid request method. Use POST only, not ${req.method}`
+        })
+    })
 
 
 
