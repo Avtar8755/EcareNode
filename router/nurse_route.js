@@ -126,7 +126,15 @@ router.route('/getHealthReports')
     .all((req,res)=>{
         return res.status(400).json({
             status:"0",
-            message:`Invalid request method. Use POST only, not ${req.method}`
+            message:`Invalid request method. Use GET only, not ${req.method}`
+        })
+    })
+    router.route('/getAppointmentsByStatus')
+    .get(verifyToken,checkPermission('full_access','view_patients','view_prescription'),nurse_controller.getAppointmentsByStatus)
+    .all((req,res)=>{
+        return res.status(400).json({
+            status:"0",
+            message:`Invalid request method. Use GET only, not ${req.method}`
         })
     })
 
