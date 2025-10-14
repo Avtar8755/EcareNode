@@ -97,21 +97,21 @@ exports.registration = async (req, res) => {
     } = req.body;
 
 
- if (role !== "patient" && email) {
-  const existing = await User.findOne({ email });
-  if (existing) {
-    return res.status(400).json({ success: false, message: "Email already registered for another user" });
-  }
-}
-   if (role !== "patient" && phone) {
-  const existingUser = await User.findOne({ phone });
-  if (existingUser) {
-    return res.status(400).json({
-      success: false,
-      message: "Phone number already registered for another user"
-    });
-  }
-}
+    if (role !== "patient" && email) {
+      const existing = await User.findOne({ email });
+      if (existing) {
+        return res.status(400).json({ success: false, message: "Email already registered for another user" });
+      }
+    }
+    if (role !== "patient" && phone) {
+      const existingUser = await User.findOne({ phone });
+      if (existingUser) {
+        return res.status(400).json({
+          success: false,
+          message: "Phone number already registered for another user"
+        });
+      }
+    }
     let qualificationIds = [];
     let specializationIds = [];
     let validDepartment;
@@ -242,14 +242,14 @@ exports.registration = async (req, res) => {
     //   logoPath = req.file ? `/uploads/doctor_certificate/${req.file.filename}` : null;
     // }
     let filePath = null;
-if (req.file) {
-  // Patient, doctor, nurse sab ke liye
-  if (role === 'doctor' || role === 'nurse') {
-    filePath = `/uploads/doctor_certificate/${req.file.filename}`;
-  } else if (role === 'patient') {
-    filePath = `/uploads/patient_files/${req.file.filename}`;
-  }
-}
+    if (req.file) {
+      // Patient, doctor, nurse sab ke liye
+      if (role === 'doctor' || role === 'nurse') {
+        filePath = `/uploads/doctor_certificate/${req.file.filename}`;
+      } else if (role === 'patient') {
+        filePath = `/uploads/patient_files/${req.file.filename}`;
+      }
+    }
     const newUser = new User({
       code,
       role,
@@ -369,7 +369,7 @@ exports.editDoctorProfile = async (req, res) => {
       return res.status(400).json({ status: "0", message: "Request body is empty. Please provide required field(s)." });
     }
 
-    const { doctorId,name, qualification, specialist, appointmentPrice, consultationPrice, phone } = req.body;
+    const { doctorId, name, qualification, specialist, appointmentPrice, consultationPrice, phone } = req.body;
     if (!mongoose.Types.ObjectId.isValid(doctorId)) {
       return res.status(400).json({ success: false, message: "Invalid doctor ID" });
     }
@@ -770,12 +770,12 @@ exports.getAllPatientAppointment = async (req, res) => {
         ...app.toObject(),
         doctor_id: doctor
           ? {
-              ...doctor.toObject(),
-              specialization: doctor.specialization?.map((s) => s.name) || [],
-              qualification: doctor.qualification?.map((q) => q.name) || [],
-              department: doctor.department?.name || null,
-              hospitalName: doctor.hospital_id?.hospital_name || null,
-            }
+            ...doctor.toObject(),
+            specialization: doctor.specialization?.map((s) => s.name) || [],
+            qualification: doctor.qualification?.map((q) => q.name) || [],
+            department: doctor.department?.name || null,
+            hospitalName: doctor.hospital_id?.hospital_name || null,
+          }
           : null,
       };
     });
@@ -1180,7 +1180,7 @@ exports.fetchPatientDetails = async (req, res) => {
 
     const { patient_id } = req.body;
 
-    const exitsPatient = await User.findOne({ _id: patient_id,}).select("-password");
+    const exitsPatient = await User.findOne({ _id: patient_id, }).select("-password");
 
     if (!exitsPatient) {
       return res.status(400).json({
@@ -1202,6 +1202,85 @@ exports.fetchPatientDetails = async (req, res) => {
     })
   }
 }
+
+exports.listOfAllPatientBasedOnNumber = async (req, res) => {
+  try {
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty.Please provide required field(s)",
+      })
+    }
+    const { phone } = req.body;
+
+    if (!phone) {
+      return res.status(400).json({
+        status: "0",
+        message: "Please provide required field(s)",
+        data: exitsPatient
+      })
+    }
+
+    const exitsPatient = await User.find({ role: "patient", phone: phone }).sort({ createdAt: -1 }).select("-password");
+
+    if (exitsPatient.length === 0) {
+      return res.status(400).json({
+        status: "0",
+        message: "Patient not found",
+        data: exitsPatient
+      })
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "Patient list fetch successfully",
+      data: exitsPatient
+    })
+
+  } catch (error) {
+
+    return res.status(500).json({
+      status: "0",
+      message: error.message,
+
+    })
+  }
+}
+
+exports.generatePatientToken = async (req, res) => {
+  const { patientId } = req.body;
+
+  try {
+    if (!patientId) {
+      return res.status(400).json({ success: false, message: "Patient ID is required" });
+    }
+
+    const patient = await User.findById(patientId);
+    if (!patient || patient.role !== "patient") {
+      return res.status(404).json({ success: false, message: "Patient not found" });
+    }
+
+
+    const token = jwt.sign(
+      { userId: patient._id, role: patient.role },
+      process.env.JWT_SECRET_KEY,
+      { expiresIn: "1h" } // optional expiry
+    );
+
+    res.status(200).json({
+      success: true,
+      token,
+      id: patient._id,
+      name: patient.name,
+      phone: patient.phone,
+      role: patient.role,
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
 
 
 

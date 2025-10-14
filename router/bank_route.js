@@ -18,6 +18,22 @@ status:"0",
 message:`Invalid request method.Use POST only, not ${req.method}`
     })
 })
+router.route('/encryptDataFromMSDPEM').
+post(bankController.encryptDataFromMSDPEM)
+.all((req,res)=>{
+    res.status(400).json({
+status:"0",
+message:`Invalid request method.Use POST only, not ${req.method}`
+    })
+})
+router.route('/encryptDataPKCS7').
+post(bankController.encryptDataPKCS7)
+.all((req,res)=>{
+    res.status(400).json({
+status:"0",
+message:`Invalid request method.Use POST only, not ${req.method}`
+    })
+})
 
 
 module.exports = router;
