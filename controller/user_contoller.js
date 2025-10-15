@@ -11,6 +11,7 @@ const Qualification = require("../models/admin/qualification_model");
 const Specialization = require("../models/admin/specialization_model");
 const Department = require("../models/admin/department_model");
 const { findOne } = require('../models/doctor/prescription_parent_model');
+const { error } = require('pdf-lib');
 
 function normalizeIds(input) {
   let ids = input;
@@ -326,20 +327,42 @@ exports.login = async (req, res) => {
     if (!emailOrPhone || !password) {
       return res.status(400).json({ success: false, message: 'Email/Phone and password are required' });
     }
-    const user = await User.findOne({
+
+    const users = await User.find({
       $or: [{ email: emailOrPhone }, { phone: emailOrPhone }]
     });
-    if (!user) return res.status(400).json({ success: false, message: 'Invalid credentials' });
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(400).json({ success: false, message: 'Invalid credentials' });
+    if (!users || users.length === 0) {
+      return res.status(400).json({ success: false, message: 'Invalid credentials' });
+    }
 
-    // Generate JWT
-    const token = jwt.sign(
-      { userId: user._id, role: user.role },
-      process.env.JWT_SECRET_KEY
-    );
+    // Check password for all matching users
+    const matchedUsers = [];
+    for (const user of users) {
+      const isMatch = await bcrypt.compare(password, user.password);
+      if (isMatch) matchedUsers.push(user);
+    }
 
+    if (matchedUsers.length === 0) {
+      return res.status(400).json({ success: false, message: 'Invalid credentials' });
+    }
+
+    // If patient role has multiple users, return list for selection
+    if (matchedUsers[0].role === 'patient' && matchedUsers.length > 1) {
+      return res.status(200).json({
+        success: true,
+        multiplePatients: matchedUsers.map(u => ({
+          id: u._id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+        })),
+      });
+    }
+
+    // Single user scenario
+    const user = matchedUsers[0];
+    const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET_KEY);
 
     res.status(200).json({
       success: true,
@@ -349,17 +372,55 @@ exports.login = async (req, res) => {
       email: user.email,
       role: user.role,
       phone: user.phone,
-      dob: user.dob,
-      gender: user.gender,
-
-
-
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };
+
+
+// exports.login = async (req, res) => {
+//   const { emailOrPhone, password } = req.body;
+
+//   try {
+//     if (!emailOrPhone || !password) {
+//       return res.status(400).json({ success: false, message: 'Email/Phone and password are required' });
+//     }
+//     const user = await User.findOne({
+//       $or: [{ email: emailOrPhone }, { phone: emailOrPhone }]
+//     });
+//     if (!user) return res.status(400).json({ success: false, message: 'Invalid credentials' });
+
+//     const isMatch = await bcrypt.compare(password, user.password);
+//     if (!isMatch) return res.status(400).json({ success: false, message: 'Invalid credentials' });
+
+//     // Generate JWT
+//     const token = jwt.sign(
+//       { userId: user._id, role: user.role },
+//       process.env.JWT_SECRET_KEY
+//     );
+
+
+//     res.status(200).json({
+//       success: true,
+//       token,
+//       id: user._id,
+//       name: user.name,
+//       email: user.email,
+//       role: user.role,
+//       phone: user.phone,
+//       dob: user.dob,
+//       gender: user.gender,
+
+
+
+//     });
+//   } catch (err) {
+//     console.error(err);
+//     res.status(500).json({ success: false, message: 'Server error' });
+//   }
+// };
 
 exports.editDoctorProfile = async (req, res) => {
   try {
@@ -1168,40 +1229,97 @@ exports.getConsultedDoctorsWithLastAppointment = async (req, res) => {
   }
 };
 
+// exports.fetchPatientDetails = async (req, res) => {
+//   try {
+
+//     if (!req.body) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Request body is empty.Please provide required field(s)"
+//       })
+//     }
+
+//     const { patient_id } = req.body;
+
+//     const exitsPatient = await User.findOne({ _id: patient_id, }).select("-password")
+//     .populate("hospital_id", "hospital_name").populate("department","department_name")
+//     .populate('specialization',"name")
+//     .populate("qualification", "name");
+
+//     if (!exitsPatient) {
+//       return res.status(400).json({
+//         status: "0",
+//         message: "Patient not found"
+//       })
+//     }
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Patient details fetch successfully",
+//       ...exitsPatient.toObject()
+//     })
+
+//   } catch (error) {
+//     return res.status(500).json({
+//       status: "0",
+//       message: error.message
+//     })
+//   }
+// }
+
 exports.fetchPatientDetails = async (req, res) => {
   try {
-
     if (!req.body) {
       return res.status(400).json({
         status: "0",
-        message: "Request body is empty.Please provide required field(s)"
-      })
+        message: "Request body is empty. Please provide required field(s)",
+      });
     }
 
     const { patient_id } = req.body;
+    const baseUrl = `${req.protocol}://${req.get("host")}`;
 
-    const exitsPatient = await User.findOne({ _id: patient_id, }).select("-password");
+    const exitsPatient = await User.findOne({ _id: patient_id })
+      .select("-password")
+      .populate("hospital_id", "hospital_name")
+      .populate("department", "department_name")
+      .populate("specialization", "name")
+      .populate("qualification", "name");
 
     if (!exitsPatient) {
       return res.status(400).json({
         status: "0",
-        message: "Patient not found"
-      })
+        message: "Patient not found",
+      });
+    }
+
+    const patientObj = exitsPatient.toObject();
+
+    if (Array.isArray(patientObj.qualification)) {
+      patientObj.qualification = patientObj.qualification.map(q => q.name);
+    }
+
+    if (Array.isArray(patientObj.specialization)) {
+      patientObj.specialization = patientObj.specialization.map(s => s.name);
+    }
+
+
+    if (patientObj.certificate) {
+      patientObj.certificate = `${baseUrl}${patientObj.certificate}`;
     }
 
     return res.status(200).json({
       status: "1",
       message: "Patient details fetch successfully",
-      ...exitsPatient.toObject()
-    })
-
+      ...patientObj,
+    });
   } catch (error) {
     return res.status(500).json({
       status: "0",
-      message: error.message
-    })
+      message: error.message,
+    });
   }
-}
+};
 
 exports.listOfAllPatientBasedOnNumber = async (req, res) => {
   try {
@@ -1274,6 +1392,7 @@ exports.generatePatientToken = async (req, res) => {
       name: patient.name,
       phone: patient.phone,
       role: patient.role,
+      email: patient.email,
     });
 
   } catch (err) {
@@ -1281,6 +1400,42 @@ exports.generatePatientToken = async (req, res) => {
     res.status(500).json({ success: false, message: "Server error" });
   }
 };
+
+exports.changePassword = async (req, res) => {
+  try {
+    if(!req.body){
+      return res.status(400).json({
+        status:"0",
+        message:"Request body is empty.Please provide required field(s)"
+      })
+    }
+    const userId = req.userId;
+    const { oldPassword, newPassword } = req.body;
+
+    if (!oldPassword || !newPassword) {
+      return res.status(400).json({ status: "0", message: "All fields are required." });
+    }
+
+    const user = await User.findById({_id:userId});
+    if (!user) return res.status(400).json({ status: "0", message: "User not found." });
+
+    // Check old password
+    const isMatch = await bcrypt.compare(oldPassword, user.password);
+    if (!isMatch) return res.status(400).json({ status: "0", message: "Old password is incorrect." });
+
+    // Hash new password
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(newPassword, salt);
+
+    await user.save();
+
+    return res.status(200).json({ status: "1", message: "Password changed successfully." });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ status: "0", message:err.message });
+  }
+};
+
 
 
 

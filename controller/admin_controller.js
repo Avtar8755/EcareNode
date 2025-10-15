@@ -190,11 +190,13 @@ const hashedPassword = await bcrypt.hash(plainPassword, 10);
 // Create hospital user
 const hospitalUser = new User({
   role: "hospital",
+  code:hospital.hospital_code,
   name: hospital_name,
   email: email,
   phone: contact_number,
   password: hashedPassword,
   hospital_id: hospital._id,
+  certificate:hospital.logo,
   createdBy: userId, // admin ID
   isActive: true
 });

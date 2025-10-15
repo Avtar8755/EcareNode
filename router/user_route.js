@@ -68,7 +68,7 @@ router.route('/getConsultedDoctorsWithLastAppointment')
     })
 })
 router.route('/fetchPatientDetails')
-.post(verifyToken,checkPermission('book_appointment','view_patients'),user_controller.fetchPatientDetails)
+.post(verifyToken,checkPermission('book_appointment','view_patients','view_reports'),user_controller.fetchPatientDetails)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
@@ -99,8 +99,17 @@ router.route('/listOfAllPatientBasedOnNumber')
         message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
+//verifyToken,checkPermission('full_access','view_patients','book_appointment'),
 router.route('/generatePatientToken')
-.post(verifyToken,checkPermission('full_access','view_patients','book_appointment'),user_controller.generatePatientToken)
+.post(user_controller.generatePatientToken)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/changePassword')
+.post(verifyToken,checkPermission('full_access','view_patients','book_appointment'),user_controller.changePassword)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",
