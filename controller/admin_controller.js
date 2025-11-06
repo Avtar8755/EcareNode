@@ -234,16 +234,60 @@ return res.status(200).json({
 
 }
 
+exports.inactiveHospitals = async (req, res) => {
+  try {
+    const { ids, isActive } = req.body;
+
+    if (!ids || !Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No hospital IDs provided",
+      });
+    }
+
+    const result = await Hospital.updateMany(
+      { _id: { $in: ids } },
+      {
+        $set: {
+          isActive: isActive,
+          updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
+        },
+      }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `${result.modifiedCount} hospital(s) ${
+        isActive ? "activated" : "deactivated"
+      } successfully.`,
+    });
+  } catch (error) {
+    console.error("Toggle active status error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to update hospital status",
+      error: error.message,
+    });
+  }
+};
+
+
+
 exports.getAllHospitals = async (req, res) => {
   try {
-    let { page = 1, limit = 10 } = req.query;
+    let { page = 1, limit = 10 ,fromCreate = false} = req.query;
     const role = req.role;
 
     page = parseInt(page) || 1;
     limit = parseInt(limit) || 10;
     const skip = (page - 1) * limit;
+    fromCreate = fromCreate === "true";
 
     let filter = {};
+
+    if (fromCreate) {
+     filter.isActive = true;
+    }
 
     if (role === "hospital") {
       // Hospital role: sirf apne hospital ka data
@@ -356,14 +400,85 @@ exports.addDepartment = async (req, res) => {
   }
 }
 
+// exports.getAllDepartment = async (req, res) => {
+//   try {
+//     const role = req.role;
+//     let { page = 1, limit = 10, hospital_id } = req.body;
+
+//     page = parseInt(page) || 1;
+//     limit = parseInt(limit) || 10;
+//     const skip = (page - 1) * limit;
+
+//     // ✅ Step 1: Pehle un sab documents ko update karo jisme isActive field nahi hai
+//     await Department.updateMany(
+//       { isActive: { $exists: false } },
+//       { $set: { isActive: true } }
+//     );
+
+//     if (role === "hospital") {
+//       const user = await User.findById(req.userId);
+//       if (!user) {
+//         return res.status(404).json({ status: "0", message: "Hospital user not found" });
+//       }
+//       hospital_id = user.hospital_id;
+//     }
+
+//     // ✅ Step 2: Filter me sirf active wale hi lao
+//     let filter = { isActive: true };
+
+//     if (hospital_id) {
+//       if (!mongoose.Types.ObjectId.isValid(hospital_id)) {
+//         return res.status(400).json({
+//           status: "0",
+//           message: "Invalid hospital_id",
+//         });
+//       }
+//       filter.hospital_id = new mongoose.Types.ObjectId(hospital_id);
+//     }
+
+//     const totalDepartments = await Department.countDocuments(filter);
+
+//     const getDepartments = await Department.find(filter)
+//       .populate("head_of_department", "name")
+//       .populate("hospital_id", "hospital_name")
+//       .skip(skip)
+//       .limit(limit);
+
+//     if (!getDepartments.length) {
+//       return res.status(404).json({
+//         status: "0",
+//         message: hospital_id
+//           ? "No active departments found for this hospital"
+//           : "No active departments found",
+//       });
+//     }
+
+//     return res.status(200).json({
+//       status: "1",
+//       message: "Records fetched successfully",
+//       currentPage: page,
+//       totalPages: Math.ceil(totalDepartments / limit),
+//       totalRecords: totalDepartments,
+//       data: getDepartments,
+//     });
+//   } catch (error) {
+//     console.error("Get Departments Error:", error);
+//     return res.status(500).json({
+//       status: "0",
+//       message: error.message,
+//     });
+//   }
+// };
+
 exports.getAllDepartment = async (req, res) => {
   try {
       const role = req.role;
-    let { page = 1, limit = 10, hospital_id } = req.body;
+    let { page = 1, limit = 10, hospital_id ,fromCreate = false } = req.body;
 
     page = parseInt(page) || 1;
     limit = parseInt(limit) || 10;
     const skip = (page - 1) * limit;
+   fromCreate = fromCreate === true || fromCreate === "true";
     if (role === "hospital") {
       const user = await User.findById(req.userId);
       if (!user) {
@@ -372,7 +487,11 @@ exports.getAllDepartment = async (req, res) => {
       hospital_id = user.hospital_id;
     }
 
-    let filter = {};
+    let filter = { };
+
+       if (fromCreate) {
+      filter.isActive = true;
+    }
     if (hospital_id) {
       if (!mongoose.Types.ObjectId.isValid(hospital_id)) {
         return res.status(400).json({
@@ -418,45 +537,49 @@ exports.getAllDepartment = async (req, res) => {
 };
 
 
+exports.inactiveDepartments = async (req, res) => {
+  try {
+    const { ids, isActive } = req.body; 
 
+    if (!ids || !Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No department IDs provided",
+      });
+    }
 
-// exports.getAllDepartment = async (req, res) => {
-//   try {
-//     let { page = 1, limit = 10 } = req.query;
-//     page = parseInt(page);
-//     limit = parseInt(limit);
+    if (typeof isActive !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or missing isActive value (must be true/false)",
+      });
+    }
 
-//     const skip = (page - 1) * limit;
+    const result = await Department.updateMany(
+      { _id: { $in: ids } },
+      {
+        $set: {
+          isActive: isActive,
+          updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
+        },
+      }
+    );
 
-//     const totalDepartments = await Department.countDocuments();
-
-//     const getDepartments = await Department.find().populate("head_of_department", "name")
-//       .skip(skip)
-//       .limit(limit);
-
-//     if (!getDepartments.length) {
-//       return res.status(400).json({
-//         status: "0",
-//         message: "No departments found",
-//       });
-//     }
-
-//     return res.status(200).json({
-//       status: "1",
-//       message: "Records fetched successfully",
-//       currentPage: page,
-//       totalPages: Math.ceil(totalDepartments / limit),
-//       totalRecords: totalDepartments,
-//       data: getDepartments,
-//     });
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       status: "0",
-//       message: error.message,
-//     });
-//   }
-// };
+    res.status(200).json({
+      success: true,
+      message: `${result.modifiedCount} department(s) ${
+        isActive ? "activated" : "deactivated"
+      } successfully.`,
+    });
+  } catch (error) {
+    console.error("Toggle active status error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to update department status",
+      error: error.message,
+    });
+  }
+};
 
 
 exports.addMedicineCategory = async (req, res) => {
@@ -895,6 +1018,7 @@ exports.addDoctorSlot = async (req, res) => {
   }
 };
 
+
 exports.editDoctorSlot = async (req, res) => {
   try {
     const updatedBy = req.userId;
@@ -992,6 +1116,56 @@ exports.editDoctorSlot = async (req, res) => {
     return res.status(500).json({ status: "0", message: error.message });
   }
 };
+
+
+
+exports.toggleUserActiveStatus = async (req, res) => {
+  try {
+    const { userId, isActive } = req.body;
+
+    if (!userId) {
+      return res.status(400).json({
+        status: "0",
+        message: "User ID is required"
+      });
+    }
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return res.status(404).json({
+        status: "0",
+        message: "User not found"
+      });
+    }
+
+
+    if (typeof isActive === "boolean") {
+      user.isActive = isActive;
+    } else {
+      
+      user.isActive = !user.isActive;
+    }
+
+    user.updatedAt = new Date().toISOString();
+
+    await user.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: `User is now ${user.isActive ? "Active" : "Inactive"}`,
+      data: user,
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      status: "0",
+      message: error.message,
+    });
+  }
+};
+
+
 exports.getDoctorSlots = async (req, res) => {
   try {
     const { doctor_id } = req.body;
@@ -999,8 +1173,7 @@ exports.getDoctorSlots = async (req, res) => {
     const userId = req.userId;
 
     let query = {};
-
-    // Optional doctor_id filter
+   
     if (doctor_id) {
       if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
         return res.status(400).json({ status: "0", message: "Invalid Doctor ID" });
@@ -1013,8 +1186,6 @@ exports.getDoctorSlots = async (req, res) => {
 
       query.doctor_id = doctor_id;
     }
-
-    // Role-based filtering by hospital
     if (role === "nurse" || role === "hospital") {
       const user = await User.findById(userId);
       if (!user) return res.status(404).json({ status: "0", message: "User not found" });
@@ -1022,7 +1193,7 @@ exports.getDoctorSlots = async (req, res) => {
       const hospitalId = user.hospital_id || user._id;
 
       // Get all doctors in this hospital
-      const doctorsInHospital = await User.find({ role: "doctor", hospital_id: hospitalId }).select("_id");
+      const doctorsInHospital = await User.find({ isActive: true ,role: "doctor", hospital_id: hospitalId}).select("_id");
       const doctorIds = doctorsInHospital.map(d => d._id);
 
       if (doctorIds.length === 0) {
@@ -1038,7 +1209,12 @@ exports.getDoctorSlots = async (req, res) => {
         query.doctor_id = { $in: doctorIds };
       }
     }
-    // Admin: no hospital filtering
+    
+
+        if (role === "admin" && !query.doctor_id) {
+      const activeDoctors = await User.find({ role: "doctor", isActive: true }).select("_id");
+      query.doctor_id = { $in: activeDoctors.map(d => d._id) };
+    }
 
     const findSlots = await DoctorSchedule.find(query)
       .populate({
@@ -1080,6 +1256,35 @@ exports.getDoctorSlots = async (req, res) => {
     return res.status(500).json({ status: "0", message: error.message });
   }
 };
+
+
+exports.toggleScheduleStatus = async (req, res) => {
+  try {
+    const { scheduleId } = req.body;
+
+    if (!scheduleId) {
+      return res.status(400).json({ status: "0", message: "Schedule ID required" });
+    }
+
+    const schedule = await DoctorSchedule.findById(scheduleId);
+    if (!schedule) {
+      return res.status(400).json({ status: "0", message: "Doctor schedule not found" });
+    }
+
+
+    schedule.isActive = !schedule.isActive;
+    await schedule.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: `Schedule marked as ${schedule.isActive ? "Active" : "Inactive"}`,
+      data: schedule
+    });
+  } catch (error) {
+    return res.status(500).json({ status: "0", message: error.message });
+  }
+};
+
 
 
 
@@ -1542,12 +1747,19 @@ exports.getAllDoctorList = async (req, res) => {
   try {
     const role = req.role;
     const userId = req.userId;
+    let { fromCreate = false } = req.query; 
+     fromCreate = fromCreate === "true" || fromCreate === true;
 
-    let doctorFilter = { role: "doctor", isActive: true };
+        const doctorFilter = { role: "doctor" };
+
+ 
+    if (fromCreate) {
+      doctorFilter.isActive = true;
+    }
 
 
     if (role === "hospital" || role === "nurse") {
-      // Get hospital_id from logged-in user
+     
       const user = await User.findById(userId);
       if (!user) return res.status(404).json({ status: "0", message: "User not found" });
 
@@ -1596,54 +1808,7 @@ exports.getAllDoctorList = async (req, res) => {
 };
 
 
-// exports.getAllDoctorList = async (req, res) => {
-//   try {
 
-
-
-//     const doctors = await User.find({
-//       role: "doctor",
-//       isActive: true
-//     })
-//       .select('-password -__v')
-//       .populate({ path: 'hospital_id', select: 'hospital_name' })
-//       .populate({ path: 'qualification', select: 'name' })
-//       .populate({ path: 'specialization', select: 'name' })
-//       .populate({ path: 'createdBy', select: 'name' })
-//       .populate({ path: 'department', select: 'department_name' })
-//       .populate({ path: 'updatedBy', select: 'name' });
-
-
-//     if (!doctors || doctors.length === 0) {
-//       return res.status(400).json({
-//         status: "0",
-//         message: "Doctors not found",
-//       });
-//     }
-
-//     // Map certificate path to full URL
-//     const baseUrl = `${req.protocol}://${req.get('host')}`;
-//     const doctorsWithImageUrl = doctors.map(doc => ({
-//       ...doc._doc,
-//       certificate: doc.certificate ? `${baseUrl}${doc.certificate}` : null,
-//       qualification: doc.qualification.map(q => q.name),
-//       specialization: doc.specialization.map(s => s.name),
-//       // department: doc.department ? doc.department.name : null
-//     }));
-
-//     return res.status(200).json({
-//       status: "1",
-//       message: "Doctors fetch successfully",
-//       data: doctorsWithImageUrl
-//     });
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       status: "0",
-//       message: error.message
-//     });
-//   }
-// };
 exports.getDoctorBasedOnPatient = async (req, res) => {
 
   try {
@@ -1862,22 +2027,69 @@ exports.addSpecialization = async (req, res) => {
   }
 };
 
+exports.toggleSpecializationActiveStatus = async (req, res) => {
+  try {
+    const { ids, isActive } = req.body;
+    const userId = req.userId;
+    if (!ids || !Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({
+        status: "0",
+        message: "No specialization IDs provided",
+      });
+    }
+
+    if (typeof isActive !== "boolean") {
+      return res.status(400).json({
+        status: "0",
+        message: "isActive field must be true or false",
+      });
+    }
+
+    const result = await Specialization.updateMany(
+      { _id: { $in: ids.map(id => new mongoose.Types.ObjectId(id)) } },
+      {
+        $set: {
+          isActive,
+          updatedBy: userId,
+          updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
+        },
+      }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(400).json({
+        status: "0",
+        message: "No specialization(s) updated. Please check IDs.",
+      });
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: `Specialization(s) ${isActive ? "activated" : "deactivated"} successfully`,
+      modifiedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    console.error("Toggle specialization status error:", error);
+    return res.status(500).json({
+      status: "0",
+      message: error.message,
+    });
+  }
+};
+
 exports.getAllSpecializations = async (req, res) => {
   try {
-    // const { isActive, department } = req.query; 
+   
+    let { fromCreate = false } = req.body;
+    fromCreate = fromCreate === true || fromCreate === "true";
+     const filter = {};
 
-    // let filter = {};
+    if (fromCreate) {
+      filter.isActive = true;
+    }
 
-    // if (isActive !== undefined) {
-    //   filter.isActive = isActive === "true";
-    // }
-
-    // if (department) {
-    //   filter.department = department;
-    // }
-
-    const specializations = await Specialization.find()
-      .populate("department", "department_name") // only include department name
+    const specializations = await Specialization.find(filter)
+      .populate("department", "department_name") 
       .sort({ createdAt: -1 })
       .lean();
 
@@ -1899,6 +2111,7 @@ exports.getAllSpecializations = async (req, res) => {
     return res.status(500).json({ status: 0, message: error.message });
   }
 };
+
 exports.getAllActiveSpecializations = async (req, res) => {
   try {
     const { isActive, department } = req.query;

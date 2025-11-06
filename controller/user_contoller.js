@@ -12,6 +12,8 @@ const Specialization = require("../models/admin/specialization_model");
 const Department = require("../models/admin/department_model");
 const { findOne } = require('../models/doctor/prescription_parent_model');
 const { error } = require('pdf-lib');
+require('dotenv').config();
+const EncryptionAES = require('../middleware/enc_aes/encryption');
 
 function normalizeIds(input) {
   let ids = input;
@@ -325,18 +327,22 @@ exports.login = async (req, res) => {
 
   try {
     if (!emailOrPhone || !password) {
-      return res.status(400).json({ success: false, message: 'Email/Phone and password are required' });
+      return res.status(400).json({
+        success: false,
+        message: "Email/Phone and password are required",
+      });
     }
 
+    // 1️⃣ Find user by email or phone
     const users = await User.find({
-      $or: [{ email: emailOrPhone }, { phone: emailOrPhone }]
+      $or: [{ email: emailOrPhone }, { phone: emailOrPhone }],
     });
 
     if (!users || users.length === 0) {
-      return res.status(400).json({ success: false, message: 'Invalid credentials' });
+      return res.status(400).json({ success: false, message: "Invalid credentials" });
     }
 
-    // Check password for all matching users
+    // 2️⃣ Match password for all matching users
     const matchedUsers = [];
     for (const user of users) {
       const isMatch = await bcrypt.compare(password, user.password);
@@ -344,14 +350,27 @@ exports.login = async (req, res) => {
     }
 
     if (matchedUsers.length === 0) {
-      return res.status(400).json({ success: false, message: 'Invalid credentials' });
+      return res.status(400).json({ success: false, message: "Invalid credentials" });
     }
 
-    // If patient role has multiple users, return list for selection
-    if (matchedUsers[0].role === 'patient' && matchedUsers.length > 1) {
+    // 3️⃣ Filter only active users
+    const activeMatchedUsers = matchedUsers.filter(u => u.isActive);
+
+    if (activeMatchedUsers.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is inactive. Please contact the administrator.",
+      });
+    }
+
+    // 4️⃣ If patient role has multiple users, return list for selection
+    if (
+      activeMatchedUsers[0].role === "patient" &&
+      activeMatchedUsers.length > 1
+    ) {
       return res.status(200).json({
         success: true,
-        multiplePatients: matchedUsers.map(u => ({
+        multiplePatients: activeMatchedUsers.map((u) => ({
           id: u._id,
           name: u.name,
           email: u.email,
@@ -360,11 +379,17 @@ exports.login = async (req, res) => {
       });
     }
 
-    // Single user scenario
-    const user = matchedUsers[0];
-    const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET_KEY);
+    // 5️⃣ Single active user scenario
+    const user = activeMatchedUsers[0];
+    const token = jwt.sign(
+      { userId: user._id, role: user.role },
+      process.env.JWT_SECRET_KEY
+    );
 
-    res.status(200).json({
+    const baseUrl = process.env.BASE_URL;
+    const fullImageUrl = user.certificate ? `${baseUrl}${user.certificate}` : null;
+
+    return res.status(200).json({
       success: true,
       token,
       id: user._id,
@@ -372,10 +397,15 @@ exports.login = async (req, res) => {
       email: user.email,
       role: user.role,
       phone: user.phone,
+      data: {
+        ...user.toObject(),
+        certificate: fullImageUrl,
+      },
+      certificate: fullImageUrl,
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ success: false, message: 'Server error' });
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
@@ -387,20 +417,47 @@ exports.login = async (req, res) => {
 //     if (!emailOrPhone || !password) {
 //       return res.status(400).json({ success: false, message: 'Email/Phone and password are required' });
 //     }
-//     const user = await User.findOne({
+
+//     const users = await User.find({
 //       $or: [{ email: emailOrPhone }, { phone: emailOrPhone }]
 //     });
-//     if (!user) return res.status(400).json({ success: false, message: 'Invalid credentials' });
 
-//     const isMatch = await bcrypt.compare(password, user.password);
-//     if (!isMatch) return res.status(400).json({ success: false, message: 'Invalid credentials' });
+//     if (!users || users.length === 0) {
+//       return res.status(400).json({ success: false, message: 'Invalid credentials' });
+//     }
 
-//     // Generate JWT
-//     const token = jwt.sign(
-//       { userId: user._id, role: user.role },
-//       process.env.JWT_SECRET_KEY
-//     );
+//     // Check password for all matching users
+//     const matchedUsers = [];
+//     for (const user of users) {
+//       const isMatch = await bcrypt.compare(password, user.password);
+//       if (isMatch) matchedUsers.push(user);
+//     }
 
+//     if (matchedUsers.length === 0) {
+//       return res.status(400).json({ success: false, message: 'Invalid credentials' });
+//     }
+
+//     // If patient role has multiple users, return list for selection
+//     if (matchedUsers[0].role === 'patient' && matchedUsers.length > 1) {
+//       return res.status(200).json({
+//         success: true,
+//         multiplePatients: matchedUsers.map(u => ({
+//           id: u._id,
+//           name: u.name,
+//           email: u.email,
+//           phone: u.phone,
+//         })),
+//       });
+//     }
+
+//     // Single user scenario
+//     const user = matchedUsers[0];
+//     const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET_KEY);
+
+//      const baseUrl = process.env.BASE_URL;
+//     const fullImageUrl = user.certificate
+//       ? `${baseUrl}${user.certificate}`
+//       : null;
 
 //     res.status(200).json({
 //       success: true,
@@ -410,17 +467,18 @@ exports.login = async (req, res) => {
 //       email: user.email,
 //       role: user.role,
 //       phone: user.phone,
-//       dob: user.dob,
-//       gender: user.gender,
-
-
-
+//       data: {
+//         ...user.toObject(),
+//         certificate: fullImageUrl,
+//       },
+//       certificate: fullImageUrl
 //     });
 //   } catch (err) {
 //     console.error(err);
 //     res.status(500).json({ success: false, message: 'Server error' });
 //   }
 // };
+
 
 exports.editDoctorProfile = async (req, res) => {
   try {
@@ -1018,7 +1076,7 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
     const patient = await User.findOne({ _id: patientId, role: "patient", isActive: true })
       .populate({
         path: "doctor_id",
-        select: "name email phone specialization qualification department hospital_id",
+        select: "name email phone specialization qualification department hospital_id certificate",
         populate: [
           { path: "specialization", select: "name" },
           { path: "qualification", select: "name" },
@@ -1026,7 +1084,7 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
         ]
       })
       .populate({
-        path: "createdBy",   // मान लिया createdBy nurse store होता है
+        path: "createdBy",
         select: "name email role hospital_id"
       });
 
@@ -1037,10 +1095,9 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
     let hospitalId;
 
     if (patient.doctor_id) {
-      // Patient ke doctor ka hospital
       hospitalId = patient.doctor_id.hospital_id;
     } else if (patient.createdBy && patient.createdBy.role === "nurse") {
-      // Nurse (createdBy) ke hospital se uthao
+
       hospitalId = patient.createdBy.hospital_id;
     }
 
@@ -1056,13 +1113,17 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
       .populate("specialization", "name")
       .populate("qualification", "name")
       .populate("department", "department_name")
-      .select("name email phone specialization qualification department appointmentPrice");
+      .select("name email phone specialization qualification department appointmentPrice certificate");
+      const BASE_URL = "http://10.10.10.21:9027/";
 
     const doctorlist = hospitalDoctors.map(doc => ({
       ...doc.toObject(),
       specialization: doc.specialization?.map(s => s.name) || [],
       qualification: doc.qualification?.map(q => q.name) || [],
-      department: doc.department?.department_name || null
+      department: doc.department?.department_name || null,
+       certificate: doc.certificate
+          ? `${BASE_URL}${doc.certificate.replace(/^\/+/, "")}`
+          : null,
     }));
 
     return res.status(200).json({
@@ -1381,9 +1442,13 @@ exports.generatePatientToken = async (req, res) => {
 
     const token = jwt.sign(
       { userId: patient._id, role: patient.role },
-      process.env.JWT_SECRET_KEY,
-      { expiresIn: "1h" } // optional expiry
+      process.env.JWT_SECRET_KEY
     );
+    // const token = jwt.sign(
+    //   { userId: patient._id, role: patient.role },
+    //   process.env.JWT_SECRET_KEY,
+    //   { expiresIn: "1h" } // optional expiry
+    // );
 
     res.status(200).json({
       success: true,
@@ -1435,6 +1500,46 @@ exports.changePassword = async (req, res) => {
     return res.status(500).json({ status: "0", message:err.message });
   }
 };
+
+exports.updateProfile = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const role = req.role;
+    let filePath = null;
+
+    if (req.file) {
+      if (role === 'doctor' || role === 'nurse') {
+        filePath = `/uploads/doctor_certificate/${req.file.filename}`;
+      } else if (role === 'patient') {
+        filePath = `/uploads/patient_files/${req.file.filename}`;
+      }
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      { certificate: filePath, updatedAt: new Date() },
+      { new: true }
+    );
+    const baseUrl = process.env.BASE_URL;
+    const fullImageUrl = filePath ? `${baseUrl}${filePath}` : null;
+
+    res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      data: {
+        ...updatedUser.toObject(),
+        certificate: fullImageUrl, // send absolute URL
+      },
+    });
+  } catch (error) {
+    console.error("Error updating profile:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 
 
 

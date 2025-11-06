@@ -4,6 +4,7 @@ const user_controller = require('../controller/user_contoller')
 const {verifyToken,checkPermission}=require('../middleware/verify_auth_permission')
 const upload=require('../middleware/doctor_file_upload')
 const nurseupload=require('../middleware/nurse_file_upload_middleware')
+const profileUpdate = require('../middleware/change_profile_upload')
 
 
 router.route('/login').post(user_controller.login).all((req,res)=>{
@@ -110,6 +111,14 @@ router.route('/generatePatientToken')
 })
 router.route('/changePassword')
 .post(verifyToken,checkPermission('full_access','view_patients','book_appointment'),user_controller.changePassword)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/updateProfile')
+.post(verifyToken,checkPermission('full_access','view_patients','book_appointment'),profileUpdate.single('profile_image'),user_controller.updateProfile)
 .all((req,res)=>{
     res.status(400).json({
         status:"0",

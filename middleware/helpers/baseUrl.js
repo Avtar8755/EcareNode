@@ -1,0 +1,1 @@
+export const baseUrl = "http://10.10.10.21:9027/auth/api/";

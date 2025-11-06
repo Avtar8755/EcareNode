@@ -36,6 +36,10 @@ const departmentSchema = new mongoose.Schema({
     type: String,
     default: () => moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss")
   },
+  isActive: {
+  type: Boolean,
+  default: true, 
+},
 });
 
 module.exports = mongoose.model('Department', departmentSchema);
