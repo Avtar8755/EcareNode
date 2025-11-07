@@ -99,6 +99,7 @@ exports.registration = async (req, res) => {
       age
     } = req.body;
 
+    console.log("role hh ",role);
 
     if (role !== "patient" && email) {
       const existing = await User.findOne({ email });
@@ -234,6 +235,8 @@ exports.registration = async (req, res) => {
         return res.status(400).json({ status: "0", message: "Invalid department for nurse" });
       }
     }
+
+
     let plainPassword = "12345678";
 
     if (role === 'patient') {
@@ -292,11 +295,11 @@ exports.registration = async (req, res) => {
 
     await newUser.save();
 
-    const subject = 'Your Account Has Been Created on EHMR';
+    const subject = 'Your Account Has Been Created on ECare';
     const text = `Hi ${name},\n\nYour login credentials:\nEmail: ${email}\nPassword: ${plainPassword}`;
     const html = `
       <p>Hi <strong>${name}</strong>,</p>
-      <p>Your account has been created by admin on <strong>EHMR</strong>.</p>
+      <p>Your account has been created by admin on <strong>ECare</strong>.</p>
       <p><strong>Login credentials:</strong></p>
       <ul>
         <li>Email: ${email}</li>
@@ -389,6 +392,9 @@ exports.login = async (req, res) => {
     const baseUrl = process.env.BASE_URL;
     const fullImageUrl = user.certificate ? `${baseUrl}${user.certificate}` : null;
 
+      const userData = user.toObject();
+    delete userData.password;
+
     return res.status(200).json({
       success: true,
       token,
@@ -398,7 +404,7 @@ exports.login = async (req, res) => {
       role: user.role,
       phone: user.phone,
       data: {
-        ...user.toObject(),
+        ...userData,
         certificate: fullImageUrl,
       },
       certificate: fullImageUrl,
