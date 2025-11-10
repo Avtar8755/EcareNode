@@ -15,15 +15,31 @@ const ChatRoom = require('./models/chat_process/ChatRoom');
 const logger = require("./utlis/logger");
 
 const app = express();
+app.set("trust proxy", 1);
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 const server = http.createServer(app);
 
+app.use(
+  cors({
+    origin: ["https://ecare.ennaya.co"],
+    methods: ["GET", "POST", "PUT", "DELETE"],
+    credentials: true,
+  })
+);
 
+
+// const io = new Server(server, {
+//   cors: {
+//     origin: "*",
+//     methods: ["GET", "POST"],
+//   },
+// });
 const io = new Server(server, {
   cors: {
-    origin: "*",
+    origin: ["https://ecare.ennaya.co"],
     methods: ["GET", "POST"],
+    credentials: true,
   },
 });
 
