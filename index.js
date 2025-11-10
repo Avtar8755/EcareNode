@@ -12,6 +12,7 @@ const { Server } = require('socket.io');
 
 const ChatMessage = require('./models/chat_process/chat_message');
 const ChatRoom = require('./models/chat_process/ChatRoom');
+const logger = require("./utlis/logger");
 
 const app = express();
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
@@ -39,12 +40,12 @@ const PORT = process.env.PORT || 9027;
 
 const onlineUsers = new Map();
 io.on("connection", (socket) => {
-  console.log("🟢 User connected:", socket.id);
+  logger.info(`🟢 User connected: ${socket.id}`);
 
 
   socket.on("joinRoom", (room_id) => {
     socket.join(room_id);
-    console.log(`✅ ${socket.id} joined room ${room_id}`);
+   logger.info(`✅ ${socket.id} joined room ${room_id}`);
   });
 
   socket.on("sendMessage", async (data) => {
@@ -74,7 +75,7 @@ io.on("connection", (socket) => {
     io.to(room_id).emit("receiveMessage", populatedMessage);
     io.emit("new_message", populatedMessage); // Global notification
 
-    console.log(`💬 Message sent in room ${room_id}: ${message}`);
+     logger.info(`💬 Message sent in room ${room_id}: ${message}`);
   } catch (err) {
     console.error("❌ Error in sendMessage:", err);
   }
@@ -110,13 +111,13 @@ io.on("connection", (socket) => {
   // });
 
   socket.on("disconnect", () => {
-    console.log("🔴 User disconnected:", socket.id);
+    logger.info(`🔴 User disconnected: ${socket.id}`);
   });
 });
 
 // ✅ Start server
 server.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
+ logger.info(`🚀 Server running on port ${PORT}`);
 });
 
 
