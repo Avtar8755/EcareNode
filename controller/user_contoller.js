@@ -1134,7 +1134,8 @@ exports.getPatientDoctorAndHospitalDoctors = async (req, res) => {
       .populate("qualification", "name")
       .populate("department", "department_name")
       .select("name email phone specialization qualification department appointmentPrice certificate");
-      const BASE_URL = "http://10.10.10.21:9027/";
+
+     const BASE_URL = process.env.BASE_URL;
 
     const doctorlist = hospitalDoctors.map(doc => ({
       ...doc.toObject(),

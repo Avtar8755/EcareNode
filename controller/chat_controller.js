@@ -1,6 +1,5 @@
 const ChatRoom =require("../models/chat_process/ChatRoom");
 const User =require("../models/users/users_model");
-const baseUrl =require("../middleware/helpers/baseUrl");
 require("dotenv").config();
 const ChatMessage=require("../models/chat_process/chat_message");
 
@@ -123,7 +122,7 @@ exports.getChatsRooms = async (req, res) => {
   try {
     const userId = String(req.userId);
     const role = req.role;
-    const baseUrl = process.env.BASE_URL || "";
+    const baseUrl = process.env.BASE_URL;
 
     console.log("Fetching rooms for user:", userId, "with role:", role);
 
