@@ -16,116 +16,99 @@ const logger = require("./utlis/logger");
 
 const app = express();
 app.set("trust proxy", 1);
+
+// ✅ Serve static files
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
+// ✅ Strong CORS config (do this FIRST)
+const allowedOrigins = [
+  "https://ecare.ennaya.co",
+  "http://localhost:9088"
+];
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (allowedOrigins.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
+  res.header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
+  res.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
+  res.header("Access-Control-Allow-Credentials", "true");
+
+  // ✅ Handle preflight requests
+  if (req.method === "OPTIONS") {
+    return res.sendStatus(200);
+  }
+
+  next();
+});
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// ✅ Setup routes *after* CORS
+app.use(allRoutes);
+
+// ✅ Setup HTTP + Socket.io
 const server = http.createServer(app);
 
-app.use(
-  cors({
-    origin: ["https://ecare.ennaya.co", "http://localhost:9088"],
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-    credentials: true,
-  })
-);
-
-
-// const io = new Server(server, {
-//   cors: {
-//     origin: "*",
-//     methods: ["GET", "POST"],
-//   },
-// });
 const io = new Server(server, {
   cors: {
-    origin: ["https://ecare.ennaya.co", "http://localhost:9088"],
+    origin: allowedOrigins,
     methods: ["GET", "POST"],
     credentials: true,
   },
 });
 
-
+// ✅ Connect DB
 connectDataBase().then(seedRolesAndPermissions);
-
-
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-//app.use(cors());
-app.use(allRoutes);
 
 const PORT = process.env.PORT || 9027;
 
-const onlineUsers = new Map();
+// ✅ SOCKET.IO EVENTS
 io.on("connection", (socket) => {
   logger.info(`🟢 User connected: ${socket.id}`);
 
-
   socket.on("joinRoom", (room_id) => {
     socket.join(room_id);
-   logger.info(`✅ ${socket.id} joined room ${room_id}`);
+    logger.info(`✅ ${socket.id} joined room ${room_id}`);
   });
 
   socket.on("sendMessage", async (data) => {
-  try {
-    const { room_id, sender_id,receiver_id = null, message, message_type = "text", file_url } = data;
+    try {
+      const {
+        room_id,
+        sender_id,
+        receiver_id = null,
+        message,
+        message_type = "text",
+        file_url,
+      } = data;
 
-    // Save the message
-    const newMessage = await ChatMessage.create({
-      room_id,
-      sender_id,
-      message,
-      message_type,
-      file_url,
-    });
+      const newMessage = await ChatMessage.create({
+        room_id,
+        sender_id,
+        message,
+        message_type,
+        file_url,
+      });
 
-    // ✅ Populate user info (name, role, certificate etc.)
-    const populatedMessage = await ChatMessage.findById(newMessage._id)
-      .populate("sender_id", "name role certificate");
+      const populatedMessage = await ChatMessage.findById(newMessage._id)
+        .populate("sender_id", "name role certificate");
 
-    // Update last message in ChatRoom
-    await ChatRoom.updateOne(
-      { room_id },
-      { last_message: message, updatedAt: new Date() }
-    );
+      await ChatRoom.updateOne(
+        { room_id },
+        { last_message: message, updatedAt: new Date() }
+      );
 
-    // ✅ Emit to all room users with sender info
-    io.to(room_id).emit("receiveMessage", populatedMessage);
-    io.emit("new_message", populatedMessage); // Global notification
+      io.to(room_id).emit("receiveMessage", populatedMessage);
+      io.emit("new_message", populatedMessage);
 
-     logger.info(`💬 Message sent in room ${room_id}: ${message}`);
-  } catch (err) {
-    console.error("❌ Error in sendMessage:", err);
-  }
-});
-
-
-  // socket.on("sendMessage", async (data) => {
-  //   try {
-  //     const { room_id, sender_id, message, message_type = "text", file_url } = data;
-
-  //     // Save message in DB
-  //     const newMessage = await ChatMessage.create({
-  //       room_id,
-  //       sender_id,
-  //       message,
-  //       message_type,
-  //       file_url,
-  //     });
-
-  //     // Update last message in room
-  //     await ChatRoom.updateOne(
-  //       { room_id },
-  //       { last_message: message, updatedAt: new Date() }
-  //     );
-
-  //     // Send message to all room members
-  //     io.to(room_id).emit("receiveMessage", newMessage);
-
-  //     console.log(`💬 Message sent in room ${room_id}: ${message}`);
-  //   } catch (err) {
-  //     console.error("❌ Error in sendMessage:", err);
-  //   }
-  // });
+      logger.info(`💬 Message sent in room ${room_id}: ${message}`);
+    } catch (err) {
+      console.error("❌ Error in sendMessage:", err);
+    }
+  });
 
   socket.on("disconnect", () => {
     logger.info(`🔴 User disconnected: ${socket.id}`);
@@ -134,5 +117,5 @@ io.on("connection", (socket) => {
 
 // ✅ Start server
 server.listen(PORT, () => {
- logger.info(`🚀 Server running on port ${PORT}`);
+  logger.info(`🚀 Server running securely on port ${PORT}`);
 });
