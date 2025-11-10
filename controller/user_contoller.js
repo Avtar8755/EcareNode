@@ -125,10 +125,17 @@ exports.registration = async (req, res) => {
       if (!code || code.trim() === "") {
         return res.status(400).json({ status: "0", message: "Doctor code is required" });
       }
-      const existingNurse = await User.findOne({ code: code.trim() });
-      if (existingNurse) {
-        return res.status(400).json({ status: "0", message: "Code already exists" });
-      }
+      const existingDoctor = await User.findOne({
+    code: code.trim(),
+    hospital_id: hospital_id
+  });
+
+  if (existingDoctor) {
+    return res.status(400).json({
+      status: "0",
+      message: "Doctor code already exists in this hospital"
+    });
+  }
       if (!name || name.trim() === "") {
         return res.status(400).json({ status: "0", message: "Doctor name is required" });
       }
@@ -199,10 +206,17 @@ exports.registration = async (req, res) => {
       if (!code || code.trim() === "") {
         return res.status(400).json({ status: "0", message: "Nurse code is required" });
       }
-      const existingNurse = await User.findOne({ code: code.trim() });
-      if (existingNurse) {
-        return res.status(400).json({ status: "0", message: "Code already exists" });
-      }
+      const existingNurse = await User.findOne({
+    code: code.trim(),
+    hospital_id: hospital_id
+  });
+
+  if (existingNurse) {
+    return res.status(400).json({
+      status: "0",
+      message: "Nurse code already exists in this hospital"
+    });
+  }
 
       if (!name || name.trim() === "") {
         return res.status(400).json({ status: "0", message: "Nurse name is required" });

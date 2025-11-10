@@ -455,6 +455,9 @@ exports.bookAppoinmentForPatient = async (req, res) => {
         const now = moment().tz("Asia/Kolkata");
         const selectedDate = moment(appointmentDate).tz("Asia/Kolkata");
 
+        console.log("Appoinment book current date",now);
+        console.log("Seleted date",selectedDate);
+
         if (selectedDate.isSame(now, 'day')) {
             let slotStart = timeSlot.split('-')[0].trim();
             const slotMoment = moment(`${appointmentDate} ${slotStart}`, "YYYY-MM-DD HH:mm").tz("Asia/Kolkata");
