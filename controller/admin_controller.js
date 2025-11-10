@@ -146,7 +146,7 @@ exports.addHospital = async (req, res) => {
 
     const logoPath = req.file ? `/uploads/hospital_logos/${req.file.filename}` : null;
 
-    const existingHospital = await Hospital.findOne({ $or: [{ hospital_code }, { hospital_name }], });
+    const existingHospital = await Hospital.findOne({ $or: [{ hospital_code }, { hospital_name }, { contact_number }], });
     if (existingHospital) {
       if (req.file) {
         const filePath = path.join(__dirname, '..', 'uploads', 'hospital_logos', req.file.filename);
@@ -154,11 +154,21 @@ exports.addHospital = async (req, res) => {
           fs.unlinkSync(filePath);
         }
       }
+      let duplicateField = '';
+      if (existingHospital.hospital_code === hospital_code) {
+        duplicateField = 'hospital code';
+      } else if (existingHospital.hospital_name === hospital_name) {
+        duplicateField = 'hospital name';
+      } else if (existingHospital.contact_number === contact_number) {
+        duplicateField = 'contact number';
+      }
+
       return res.status(400).json({
         success: false,
-        message: `Hospital with same ${existingHospital.hospital_code === hospital_code ? 'hospital_code' : 'hospital_name'} already exists.`,
+        message: `Hospital with the same ${duplicateField} already exists.`,
       });
     }
+
 
     const hospital = new Hospital({
       hospital_code,
@@ -171,7 +181,7 @@ exports.addHospital = async (req, res) => {
         start: working_hours_start,
         end: working_hours_end
       },
-     // saturday_policy,
+      // saturday_policy,
       timezone,
       address,
       description,
@@ -181,32 +191,32 @@ exports.addHospital = async (req, res) => {
 
     await hospital.save();
 
-   // await hospital.save();
+    // await hospital.save();
 
-// Step 2: create a user account for hospital login
-const plainPassword = "12345678";
-const hashedPassword = await bcrypt.hash(plainPassword, 10);
+    // Step 2: create a user account for hospital login
+    const plainPassword = "12345678";
+    const hashedPassword = await bcrypt.hash(plainPassword, 10);
 
-// Create hospital user
-const hospitalUser = new User({
-  role: "hospital",
-  code:hospital.hospital_code,
-  name: hospital_name,
-  email: email,
-  phone: contact_number,
-  password: hashedPassword,
-  hospital_id: hospital._id,
-  certificate:hospital.logo,
-  createdBy: userId, // admin ID
-  isActive: true
-});
+    // Create hospital user
+    const hospitalUser = new User({
+      role: "hospital",
+      code: hospital.hospital_code,
+      name: hospital_name,
+      email: email,
+      phone: contact_number,
+      password: hashedPassword,
+      hospital_id: hospital._id,
+      certificate: hospital.logo,
+      createdBy: userId, // admin ID
+      isActive: true
+    });
 
-await hospitalUser.save();
+    await hospitalUser.save();
 
-// Send credentials
-const subject = 'Your Hospital Account Has Been Created on EHMR';
-const text = `Hi ${hospital_name},\n\nYour login credentials:\nEmail: ${email}\nPassword: ${plainPassword}`;
-const html = `
+    // Send credentials
+    const subject = 'Your Hospital Account Has Been Created on EHMR';
+    const text = `Hi ${hospital_name},\n\nYour login credentials:\nEmail: ${email}\nPassword: ${plainPassword}`;
+    const html = `
   <p>Hi <strong>${hospital_name}</strong>,</p>
   <p>Your hospital account has been created on <strong>EHMR</strong>.</p>
   <p><strong>Login credentials:</strong></p>
@@ -217,16 +227,16 @@ const html = `
   <p>Please change your password after first login.</p>
 `;
 
-sendEmail(email, null, subject, text, html);
+    sendEmail(email, null, subject, text, html);
 
-return res.status(200).json({
-  success: true,
-  message: "Hospital and hospital user created successfully",
-  data: { hospital, hospitalUser }
-});
+    return res.status(200).json({
+      success: true,
+      message: "Hospital and hospital user created successfully",
+      data: { hospital, hospitalUser }
+    });
 
 
-    
+
   } catch (error) {
     console.error("Hospital creation error:", error);
     return res.status(500).json({ success: false, message: error.message });
@@ -257,9 +267,8 @@ exports.inactiveHospitals = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: `${result.modifiedCount} hospital(s) ${
-        isActive ? "activated" : "deactivated"
-      } successfully.`,
+      message: `${result.modifiedCount} hospital(s) ${isActive ? "activated" : "deactivated"
+        } successfully.`,
     });
   } catch (error) {
     console.error("Toggle active status error:", error);
@@ -275,7 +284,7 @@ exports.inactiveHospitals = async (req, res) => {
 
 exports.getAllHospitals = async (req, res) => {
   try {
-    let { page = 1, limit = 10 ,fromCreate = false} = req.query;
+    let { page = 1, limit = 10, fromCreate = false } = req.query;
     const role = req.role;
 
     page = parseInt(page) || 1;
@@ -286,7 +295,7 @@ exports.getAllHospitals = async (req, res) => {
     let filter = {};
 
     if (fromCreate) {
-     filter.isActive = true;
+      filter.isActive = true;
     }
 
     if (role === "hospital") {
@@ -365,15 +374,27 @@ exports.addDepartment = async (req, res) => {
     }
 
     const existDepartment = await Department.findOne({
-      $or: [{ department_name }],
-    })
+      hospital_id: hospital_id,
+      department_name: { $regex: new RegExp(`^${department_name}$`, "i") } 
+    });
 
     if (existDepartment) {
       return res.status(400).json({
         status: "0",
-        message: `Department with same name already exists.`,
-      })
+        message: `Department with the same name already exists in this hospital.`,
+      });
     }
+
+    // const existDepartment = await Department.findOne({
+    //   $or: [{ department_name }],
+    // })
+
+    // if (existDepartment) {
+    //   return res.status(400).json({
+    //     status: "0",
+    //     message: `Department with same name already exists.`,
+    //   })
+    // }
 
     const department_code = await getUniqueCode('DEPT', 'department')
     const newDepartment = new Department({
@@ -390,7 +411,7 @@ exports.addDepartment = async (req, res) => {
     return res.status(200).json({
       status: "1",
       message: "Department created successfully",
-      data:newDepartment
+      data: newDepartment
     })
   } catch (error) {
     return res.status(500).json({
@@ -472,13 +493,13 @@ exports.addDepartment = async (req, res) => {
 
 exports.getAllDepartment = async (req, res) => {
   try {
-      const role = req.role;
-    let { page = 1, limit = 10, hospital_id ,fromCreate = false } = req.body;
+    const role = req.role;
+    let { page = 1, limit, hospital_id, fromCreate = false } = req.body;
 
     page = parseInt(page) || 1;
-    limit = parseInt(limit) || 10;
+    limit = limit ? parseInt(limit) : null;
     const skip = (page - 1) * limit;
-   fromCreate = fromCreate === true || fromCreate === "true";
+    fromCreate = fromCreate === true || fromCreate === "true";
     if (role === "hospital") {
       const user = await User.findById(req.userId);
       if (!user) {
@@ -487,9 +508,9 @@ exports.getAllDepartment = async (req, res) => {
       hospital_id = user.hospital_id;
     }
 
-    let filter = { };
+    let filter = {};
 
-       if (fromCreate) {
+    if (fromCreate) {
       filter.isActive = true;
     }
     if (hospital_id) {
@@ -505,11 +526,21 @@ exports.getAllDepartment = async (req, res) => {
     // Count with filter
     const totalDepartments = await Department.countDocuments(filter);
 
-    // Fetch with filter + pagination
-    const getDepartments = await Department.find(filter)
-      .populate("head_of_department", "name").populate("hospital_id","hospital_name")
-      .skip(skip)
-      .limit(limit);
+    let query = Department.find(filter)
+      .populate("head_of_department", "name")
+      .populate("hospital_id", "hospital_name");
+
+    if (limit) {
+      query = query.skip(skip).limit(limit);
+    }
+
+    const getDepartments = await query;
+
+    // // Fetch with filter + pagination
+    // const getDepartments = await Department.find(filter)
+    //   .populate("head_of_department", "name").populate("hospital_id","hospital_name")
+    //   .skip(skip)
+    //   .limit(limit);
 
     if (!getDepartments.length) {
       return res.status(404).json({
@@ -539,7 +570,7 @@ exports.getAllDepartment = async (req, res) => {
 
 exports.inactiveDepartments = async (req, res) => {
   try {
-    const { ids, isActive } = req.body; 
+    const { ids, isActive } = req.body;
 
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({
@@ -567,9 +598,8 @@ exports.inactiveDepartments = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: `${result.modifiedCount} department(s) ${
-        isActive ? "activated" : "deactivated"
-      } successfully.`,
+      message: `${result.modifiedCount} department(s) ${isActive ? "activated" : "deactivated"
+        } successfully.`,
     });
   } catch (error) {
     console.error("Toggle active status error:", error);
@@ -1040,7 +1070,7 @@ exports.editDoctorSlot = async (req, res) => {
     }
 
     // ---------- Day validation ----------
-    const validDays = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+    const validDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const days = Array.isArray(day_of_week) ? day_of_week : [day_of_week];
     for (let d of days) {
       if (!validDays.includes(d)) {
@@ -1064,7 +1094,7 @@ exports.editDoctorSlot = async (req, res) => {
     }
 
     // ---------- Appointment type ----------
-    const validTypes = ["virtual","in-person","both"];
+    const validTypes = ["virtual", "in-person", "both"];
     if (!validTypes.includes(appointment_type)) {
       return res.status(400).json({ status: "0", message: "Invalid appointment_type" });
     }
@@ -1143,7 +1173,7 @@ exports.toggleUserActiveStatus = async (req, res) => {
     if (typeof isActive === "boolean") {
       user.isActive = isActive;
     } else {
-      
+
       user.isActive = !user.isActive;
     }
 
@@ -1173,7 +1203,7 @@ exports.getDoctorSlots = async (req, res) => {
     const userId = req.userId;
 
     let query = {};
-   
+
     if (doctor_id) {
       if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
         return res.status(400).json({ status: "0", message: "Invalid Doctor ID" });
@@ -1193,7 +1223,7 @@ exports.getDoctorSlots = async (req, res) => {
       const hospitalId = user.hospital_id || user._id;
 
       // Get all doctors in this hospital
-      const doctorsInHospital = await User.find({ isActive: true ,role: "doctor", hospital_id: hospitalId}).select("_id");
+      const doctorsInHospital = await User.find({ isActive: true, role: "doctor", hospital_id: hospitalId }).select("_id");
       const doctorIds = doctorsInHospital.map(d => d._id);
 
       if (doctorIds.length === 0) {
@@ -1209,9 +1239,9 @@ exports.getDoctorSlots = async (req, res) => {
         query.doctor_id = { $in: doctorIds };
       }
     }
-    
 
-        if (role === "admin" && !query.doctor_id) {
+
+    if (role === "admin" && !query.doctor_id) {
       const activeDoctors = await User.find({ role: "doctor", isActive: true }).select("_id");
       query.doctor_id = { $in: activeDoctors.map(d => d._id) };
     }
@@ -1543,10 +1573,10 @@ exports.getAllHospitalDoctor = async (req, res) => {
 
     if (role === "admin") {
       targetHospitalId =
-    typeof hospital_id === "object" && hospital_id.hospital_id
-      ? hospital_id.hospital_id
-      : hospital_id;
-    
+        typeof hospital_id === "object" && hospital_id.hospital_id
+          ? hospital_id.hospital_id
+          : hospital_id;
+
       //targetHospitalId = hospital_id;
     } else if (role === "hospital" || role === "nurse") {
       // Hospital/Nurse: get hospital_id from token
@@ -1692,7 +1722,7 @@ exports.getAllHospitalDoctor = async (req, res) => {
 //     }
 //     }
 
-   
+
 
 //     const existsHospital = await Hospital.findById(hospital_id);
 //     if (!existsHospital) {
@@ -1747,26 +1777,26 @@ exports.getAllDoctorList = async (req, res) => {
   try {
     const role = req.role;
     const userId = req.userId;
-    let { fromCreate = false } = req.query; 
-     fromCreate = fromCreate === "true" || fromCreate === true;
+    let { fromCreate = false } = req.query;
+    fromCreate = fromCreate === "true" || fromCreate === true;
 
-        const doctorFilter = { role: "doctor" };
+    const doctorFilter = { role: "doctor" };
 
- 
+
     if (fromCreate) {
       doctorFilter.isActive = true;
     }
 
 
     if (role === "hospital" || role === "nurse") {
-     
+
       const user = await User.findById(userId);
       if (!user) return res.status(404).json({ status: "0", message: "User not found" });
 
       const hospitalId = user.hospital_id || user._id;
       doctorFilter.hospital_id = hospitalId;
     }
-    
+
     // Admin role: no filter, fetch all doctors
 
     const doctors = await User.find(doctorFilter)
@@ -2079,17 +2109,17 @@ exports.toggleSpecializationActiveStatus = async (req, res) => {
 
 exports.getAllSpecializations = async (req, res) => {
   try {
-   
+
     let { fromCreate = false } = req.body;
     fromCreate = fromCreate === true || fromCreate === "true";
-     const filter = {};
+    const filter = {};
 
     if (fromCreate) {
       filter.isActive = true;
     }
 
     const specializations = await Specialization.find(filter)
-      .populate("department", "department_name") 
+      .populate("department", "department_name")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -2301,9 +2331,9 @@ exports.getAllNures = async (req, res) => {
 //     const { hospital_id } = req.body; 
 
 //     let query = { role: "nurse" };
-    
+
 //     const findhospital = await User.findOne({_id:hospital_id});
-    
+
 //     if (findhospital) {
 //       query.hospital_id = findhospital.hospital_id; 
 //     }
@@ -2378,9 +2408,9 @@ exports.getPatientsByHospital = async (req, res) => {
         { createdBy: { $in: hospitalUserIds } }
       ]
     })
-    .select("-password")
-    .populate("doctor_id", "name")
-    .sort({ createdAt: -1 });
+      .select("-password")
+      .populate("doctor_id", "name")
+      .sort({ createdAt: -1 });
 
     if (!patients.length) {
       return res.status(404).json({
