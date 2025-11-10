@@ -22,8 +22,9 @@ const server = http.createServer(app);
 
 app.use(
   cors({
-    origin: ["https://ecare.ennaya.co"],
-    methods: ["GET", "POST", "PUT", "DELETE"],
+    origin: ["https://ecare.ennaya.co", "http://localhost:9088"],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   })
 );
@@ -37,7 +38,7 @@ app.use(
 // });
 const io = new Server(server, {
   cors: {
-    origin: ["https://ecare.ennaya.co"],
+    origin: ["https://ecare.ennaya.co", "http://localhost:9088"],
     methods: ["GET", "POST"],
     credentials: true,
   },
@@ -49,7 +50,7 @@ connectDataBase().then(seedRolesAndPermissions);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(cors());
+//app.use(cors());
 app.use(allRoutes);
 
 const PORT = process.env.PORT || 9027;
@@ -135,41 +136,3 @@ io.on("connection", (socket) => {
 server.listen(PORT, () => {
  logger.info(`🚀 Server running on port ${PORT}`);
 });
-
-
-// const express = require('express')
-// const mongoose= require('mongoose')
-// const cors =require('cors');
-// const allRoutes = require('./router/main_route')
-// const connectDataBase = require('./config/dbconfig')
-// const seedRolesAndPermissions = require('./seed/seedRolesPermissions');
-// const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
-// const path = require('path');
-// require('dotenv').config();
-
-// const multer = require("multer");
-
-// const fs = require("fs");
-// const User = require("./models/face_detection/user");
-
-
-
-// const app = express();
-// app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-
-// const http=require('http')
-// const server = http.createServer(app);
-
-// connectDataBase().then(seedRolesAndPermissions);
-// app.use(express.json());
-// app.use(express.urlencoded({ extended: true }));
-// app.use(cors());
-// app.use(allRoutes);
-
-
-
-
-// const PORT = process.env.PORT || 9027;
-// server.listen(PORT, () => {
-//   console.log(`Server running on port ${PORT}`);
-// });
