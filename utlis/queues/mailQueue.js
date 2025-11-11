@@ -18,7 +18,7 @@ console.log("🔧 Mail worker started with config:", {
   user: process.env.EMAIL_USER,
 });
 
-logger.info(`✅ Mail sent to ${{
+logger.info(`🔧 Mail worker started with config: ${{
   host: process.env.EMAIL_HOST,
   port: process.env.EMAIL_PORT,
   user: process.env.EMAIL_USER,
