@@ -28,19 +28,21 @@ const logFormat = format.printf(({ level, message, timestamp }) => {
 const logger = createLogger({
   level: "info",
   format: format.combine(
-    format.colorize(),
     format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
-    format.printf(({ level, message, timestamp }) => {
-      return `[${timestamp}] ${level.toUpperCase()}: ${message}`;
-    })
+    logFormat
   ),
   transports: [
+    // Console output
     new transports.Console(),
+
+    // Daily log file (for info and above)
     new transports.File({
       filename: path.join(logDir, "server.log"),
-      maxsize: 5 * 1024 * 1024,
-      maxFiles: 5,
+      maxsize: 5 * 1024 * 1024, // 5 MB per file
+      maxFiles: 5,              // Keep 5 old log files
     }),
+
+    // Separate error file
     new transports.File({
       filename: path.join(logDir, "error.log"),
       level: "error",
@@ -49,6 +51,5 @@ const logger = createLogger({
     }),
   ],
 });
-
 
 module.exports = logger;
