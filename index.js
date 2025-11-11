@@ -9,7 +9,7 @@ require('dotenv').config();
 
 const http = require('http');
 const { Server } = require('socket.io');
-const {logger} = require("./utlis/logger");
+const logger = require("./utlis/logger");
 
 const ChatMessage = require('./models/chat_process/chat_message');
 const ChatRoom = require('./models/chat_process/ChatRoom');
