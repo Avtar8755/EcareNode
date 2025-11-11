@@ -18,6 +18,12 @@ console.log("🔧 Mail worker started with config:", {
   user: process.env.EMAIL_USER,
 });
 
+logger.info(`✅ Mail sent to ${{
+  host: process.env.EMAIL_HOST,
+  port: process.env.EMAIL_PORT,
+  user: process.env.EMAIL_USER,
+}}`);
+
 mailQueue.process(async (job) => {
   const { to, subject, text } = job.data;
   try {
@@ -27,8 +33,10 @@ mailQueue.process(async (job) => {
       subject,
       text,
     });
+     logger.info(`✅ Mail sent to ${to}`);
     console.log(`✅ Mail sent to ${to}`);
   } catch (err) {
+      logger.info(`❌ Mail failed ${err.message} on ${job.data}`);
     console.error("❌ Mail failed:", err.message, job.data);
   }
 });
