@@ -1,3 +1,4 @@
+require("dotenv").config({ path: require("path").resolve(__dirname, "../../.env") });
 const mailQueue = require("../../config/queue");
 const nodemailer = require("nodemailer");
 
@@ -9,6 +10,12 @@ const transporter = nodemailer.createTransport({
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS,
   },
+});
+
+console.log("🔧 Mail worker started with config:", {
+  host: process.env.EMAIL_HOST,
+  port: process.env.EMAIL_PORT,
+  user: process.env.EMAIL_USER,
 });
 
 mailQueue.process(async (job) => {
@@ -25,4 +32,3 @@ mailQueue.process(async (job) => {
     console.error("❌ Mail failed:", err.message, job.data);
   }
 });
-

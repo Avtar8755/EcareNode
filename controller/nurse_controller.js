@@ -732,72 +732,72 @@ exports.getAllDoctorAppoinment = async (req, res) => {
   }
 };
 
-exports.addDoctorLeave = async (req, res) => {
-    try {
-        const { doctor_id, leave_date, reason } = req.body;
+    exports.addDoctorLeave = async (req, res) => {
+        try {
+            const { doctor_id, leave_date, reason } = req.body;
 
-        const existLeave = await DoctorLeave.findOne({ doctor_id, leave_date });
-        if (existLeave) {
-            logger.info(`Leave already exists for doctor ${doctor_id} on ${leave_date}`);
-            return res.status(400).json({
-                status: "0",
-                message: "Leave already assigned for this date"
+            const existLeave = await DoctorLeave.findOne({ doctor_id, leave_date });
+            if (existLeave) {
+                logger.info(`Leave already exists for doctor ${doctor_id} on ${leave_date}`);
+                return res.status(400).json({
+                    status: "0",
+                    message: "Leave already assigned for this date"
+                });
+            }
+
+            const newLeave = new DoctorLeave({
+                doctor_id,
+                leave_date,
+                reason,
+                createdBy: req.userId
             });
-        }
-
-        const newLeave = new DoctorLeave({
-            doctor_id,
-            leave_date,
-            reason,
-            createdBy: req.userId
-        });
-        await newLeave.save();
+            await newLeave.save();
 
 
-        const appointments = await BookAppoinment.find({
-            doctor_id,
-            appointmentDate: leave_date,
-            status: { $nin: ["Cancelled", "Completed"] }
-        }).populate("patient_id", "name email");
+            const appointments = await BookAppoinment.find({
+                doctor_id,
+                appointmentDate: leave_date,
+                status: { $nin: ["Cancelled", "Completed"] }
+            }).populate("patient_id", "name email");
 
-        if (appointments.length > 0) {
+            if (appointments.length > 0) {
 
-            await BookAppoinment.updateMany(
-                { doctor_id, appointmentDate: leave_date },
-                { $set: { status: "Cancelled", updatedAt: new Date() } }
+                await BookAppoinment.updateMany(
+                    { doctor_id, appointmentDate: leave_date },
+                    { $set: { status: "Cancelled", updatedAt: new Date() } }
+                );
+
+
+                for (const app of appointments) {
+                    if (app.patient_id && app.patient_id.email) {
+                        mailQueue.add({
+                            to: app.patient_id.email,
+                            subject: "Appointment Cancelled",
+                            text: `Dear ${app.patient_id.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
+                        });
+                        console.log("📩 Mail job queued for:", app.patient_id.email);
+                        logger.info(
+                `📩 Mail queued for patient ${app.patient_id.name} <${app.patient_id.email}> (Doctor: ${doctor_id}, Date: ${leave_date})`
             );
 
-
-            for (const app of appointments) {
-                if (app.patient_id && app.patient_id.email) {
-                    mailQueue.add({
-                        to: app.patient_id.email,
-                        subject: "Appointment Cancelled",
-                        text: `Dear ${app.patient_id.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
-                    });
-                    console.log("📩 Mail job queued for:", app.patient_id.email);
-                     logger.info(
-            `📩 Mail queued for patient ${app.patient_id.name} <${app.patient_id.email}> (Doctor: ${doctor_id}, Date: ${leave_date})`
-          );
-
+                    }
                 }
             }
+
+            logger.info(
+        `✅ Doctor leave added for doctor ${doctor_id} on ${leave_date}, total ${appointments.length} appointments cancelled`
+        );
+
+            return res.status(200).json({
+                status: "1",
+                message: "Doctor leave added, appointments cancelled & patients notified"
+            });
+
+        } catch (error) {
+            logger.error(`❌ Error adding doctor leave: ${error.message}`);
+            return res.status(500).json({ status: "0", message: error.message });
         }
-
-         logger.info(
-      `✅ Doctor leave added for doctor ${doctor_id} on ${leave_date}, total ${appointments.length} appointments cancelled`
-    );
-
-        return res.status(200).json({
-            status: "1",
-            message: "Doctor leave added, appointments cancelled & patients notified"
-        });
-
-    } catch (error) {
-        logger.error(`❌ Error adding doctor leave: ${error.message}`);
-        return res.status(500).json({ status: "0", message: error.message });
-    }
-};
+    };
 
 
 exports.getDoctorLeaves = async (req, res) => {
