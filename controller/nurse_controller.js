@@ -13,7 +13,7 @@ const fs = require("fs");
 const path = require("path");
 const Hospital = require("../models/admin/hospital_models")
 const ChatRoom = require("../models/chat_process/ChatRoom")
-
+const logger = require("../utlis/logger");
 const mailQueue = require("../config/queue");
 require('dotenv').config();
 
@@ -738,6 +738,7 @@ exports.addDoctorLeave = async (req, res) => {
 
         const existLeave = await DoctorLeave.findOne({ doctor_id, leave_date });
         if (existLeave) {
+            logger.info(`Leave already exists for doctor ${doctor_id} on ${leave_date}`);
             return res.status(400).json({
                 status: "0",
                 message: "Leave already assigned for this date"
@@ -775,10 +776,17 @@ exports.addDoctorLeave = async (req, res) => {
                         text: `Dear ${app.patient_id.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
                     });
                     console.log("📩 Mail job queued for:", app.patient_id.email);
+                     logger.info(
+            `📩 Mail queued for patient ${app.patient_id.name} <${app.patient_id.email}> (Doctor: ${doctor_id}, Date: ${leave_date})`
+          );
 
                 }
             }
         }
+
+         logger.info(
+      `✅ Doctor leave added for doctor ${doctor_id} on ${leave_date}, total ${appointments.length} appointments cancelled`
+    );
 
         return res.status(200).json({
             status: "1",
@@ -786,6 +794,7 @@ exports.addDoctorLeave = async (req, res) => {
         });
 
     } catch (error) {
+        logger.error(`❌ Error adding doctor leave: ${error.message}`);
         return res.status(500).json({ status: "0", message: error.message });
     }
 };
