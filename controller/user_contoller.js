@@ -374,9 +374,9 @@ exports.login = async (req, res) => {
     const activeMatchedUsers = matchedUsers.filter(u => u.isActive);
 
     if (activeMatchedUsers.length === 0) {
-      return res.status(403).json({
+      return res.status(400).json({
         success: false,
-        message: "Your account is inactive. Please contact the administrator.",
+        message: "Invalid credentials",
       });
     }
 
@@ -429,7 +429,48 @@ exports.login = async (req, res) => {
   }
 };
 
+exports.deleteAccount = async (req, res) => {
+  try {
+    const { emailOrPhone } = req.body;
 
+    if (!emailOrPhone) {
+      return res.status(400).json({
+        success: false,
+        message: "Email or phone is required",
+      });
+    }
+    const user = await User.findOne({
+      $or: [{ email: emailOrPhone }, { phone: emailOrPhone }],
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+    if(!user.isActive){
+ return res.status(400).json({
+        success: false,
+        message: "Invalid request",
+      });
+    }
+
+    user.isActive = !user.isActive;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Account deleted successfully",
+    
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
 // exports.login = async (req, res) => {
 //   const { emailOrPhone, password } = req.body;
 

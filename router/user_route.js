@@ -13,6 +13,12 @@ router.route('/login').post(user_controller.login).all((req,res)=>{
         message:`Invalid request method,Use POST only, not ${req.method}`
     })
 });
+router.route('/deleteAccount').post(user_controller.deleteAccount).all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method,Use POST only, not ${req.method}`
+    })
+});
 router.route('/registration').post(verifyToken,checkPermission('full_access'),upload.single('certificate'),user_controller.registration)
 .all((req,res)=>{
     res.status(400).json({
