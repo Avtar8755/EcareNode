@@ -131,6 +131,22 @@ router.route('/updateProfile')
         message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
+router.route('/sendNotification')
+.post(user_controller.sendNotification)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/logout')
+.post(verifyToken,user_controller.logout)
+.all((req,res)=>{
+    res.status(400).json({
+        status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
 
 
 

@@ -14,6 +14,8 @@ const { findOne } = require('../models/doctor/prescription_parent_model');
 const { error } = require('pdf-lib');
 require('dotenv').config();
 const EncryptionAES = require('../middleware/enc_aes/encryption');
+const firebase = require("../config/firebase")
+
 
 function normalizeIds(input) {
   let ids = input;
@@ -340,7 +342,7 @@ exports.registration = async (req, res) => {
 }
 
 exports.login = async (req, res) => {
-  const { emailOrPhone, password } = req.body;
+  const { emailOrPhone, password,fcmToken } = req.body;
 
   try {
     if (!emailOrPhone || !password) {
@@ -398,6 +400,13 @@ exports.login = async (req, res) => {
 
     // 5️⃣ Single active user scenario
     const user = activeMatchedUsers[0];
+        if (fcmToken) {
+      if (!Array.isArray(user.fcmTokens)) user.fcmTokens = [];
+      if (!user.fcmTokens.includes(fcmToken)) {
+        user.fcmTokens.push(fcmToken);
+        await user.save();
+      }
+    }
     const token = jwt.sign(
       { userId: user._id, role: user.role },
       process.env.JWT_SECRET_KEY
@@ -1489,7 +1498,7 @@ exports.listOfAllPatientBasedOnNumber = async (req, res) => {
 }
 
 exports.generatePatientToken = async (req, res) => {
-  const { patientId } = req.body;
+  const { patientId,fcmToken } = req.body;
 
   try {
     if (!patientId) {
@@ -1511,6 +1520,14 @@ exports.generatePatientToken = async (req, res) => {
     //   process.env.JWT_SECRET_KEY,
     //   { expiresIn: "1h" } // optional expiry
     // );
+
+     if (fcmToken) {
+      if (!Array.isArray(user.fcmTokens)) user.fcmTokens = [];
+      if (!patient.fcmTokens.includes(fcmToken)) {
+        patient.fcmTokens.push(fcmToken);
+        await patient.patient();
+      }
+    }
 
     res.status(200).json({
       success: true,
@@ -1601,6 +1618,72 @@ exports.updateProfile = async (req, res) => {
     });
   }
 };
+
+exports.sendNotification=async(req,res)=>{
+  const { token, title, body } = req.body;
+
+  try {
+    await firebase.messaging().send({
+      token,
+      notification: { title, body },
+    });
+    res.status(200).send("Notification sent!");
+  } catch (error) {
+    console.error(error);
+    res.status(500).send(error.message);
+  }
+}
+
+
+exports.logout = async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization;
+    const { fcmToken } = req.body;
+
+    if (!authHeader) {
+      return res.status(400).json({
+        success: false,
+        message: "Authorization token required",
+      });
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    // Get userId from middleware
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // Ensure arrays exist before filtering
+    user.authTokens = Array.isArray(user.authTokens)
+      ? user.authTokens.filter((t) => t !== token)
+      : [];
+
+    if (fcmToken) {
+      user.fcmTokens = Array.isArray(user.fcmTokens)
+        ? user.fcmTokens.filter((t) => t !== fcmToken)
+        : [];
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Logout successful",
+    });
+  } catch (error) {
+    console.error("Logout error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 
 
 

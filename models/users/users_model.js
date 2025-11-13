@@ -37,6 +37,8 @@ const userSchema = new mongoose.Schema({
   relation: String,
   patientWeight: String,
   additionalNotes: String,
+  fcmTokens: { type: [String], default: [] },
+
   createdBy: { type: String, ref: 'User', },
   updatedBy: { type: String, ref: 'User', },
   createdAt: {
