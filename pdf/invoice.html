@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Invoice</title>
+
+<style>
+    body {
+        font-family: 'Arial', sans-serif;
+        padding: 30px;
+        color: #333;
+        font-size: 14px;
+    }
+
+    .top-section {
+        display: flex;
+        justify-content: space-between;
+        width: 100%;
+        margin-bottom: 10px;
+    }
+
+    .doctor-info, .clinic-info {
+        width: 48%;
+        line-height: 20px;
+    }
+
+    .doctor-info h3, .clinic-info h3 {
+        color: #8E44AD;
+        margin-bottom: 5px;
+        font-size: 20px;
+    }
+
+    hr {
+        border: 0.5px solid #444;
+        margin: 20px 0;
+    }
+
+    h2 {
+        text-align: center;
+        margin: 20px 0;
+        font-size: 22px;
+    }
+
+    .patient-box {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 15px;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 25px;
+        font-size: 14px;
+    }
+
+    table thead {
+        background: #f2eefc;
+        color: #444;
+        font-weight: bold;
+    }
+
+    th, td {
+        padding: 10px;
+        border: 1px solid #e6e6e6;
+        text-align: left;
+    }
+
+    .summary {
+        margin-bottom: 12px;
+    }
+
+    .qr-section {
+        margin-top: 40px;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+    }
+
+    .qr-section img {
+        width: 100px;
+        height: 100px;
+    }
+
+    .footer {
+        margin-top: 40px;
+        font-size: 13px;
+        text-align: left;
+    }
+
+    .footer-line {
+        margin-top: 20px;
+        border-top: 1px solid #333;
+        padding-top: 8px;
+    }
+</style>
+</head>
+
+<body>
+
+<!-- ======== TOP DOCTOR + CLINIC INFO ======== -->
+<div class="top-section">
+    <div class="doctor-info">
+        <h3>{{doctorName}}</h3>
+        <div>{{qualification}}</div>
+        <div>{{specialization}}</div>
+        <div>{{department}}</div>
+    </div>
+
+    <div class="clinic-info">
+        <h3>{{clinicName}}</h3>
+        <div>{{clinicAddress1}}</div>
+        <div>{{clinicAddress2}}</div>
+        <div>{{clinicAddress3}}</div>
+        <div>{{clinicPhone}}</div>
+    </div>
+</div>
+
+<hr />
+
+<!-- ======== TITLE ======== -->
+<h2>Bill Cum Receipt</h2>
+
+<!-- ======== PATIENT DETAILS ======== -->
+<div class="patient-box">
+    <div>
+        <p><strong>Patient Name:</strong> {{patientName}}</p>
+        <p><strong>Patient ID:</strong> {{patientID}}</p>
+        <p><strong>Mobile Number:</strong> {{patientMobile}}</p>
+    </div>
+
+    <div style="text-align:right;">
+        <p><strong>Bill Number:</strong> {{billNumber}}</p>
+        <p><strong>Receipt No:</strong> {{receiptNo}}</p>
+        <p><strong>Bill Date & Time:</strong> {{billDate}}</p>
+    </div>
+</div>
+
+<!-- ======== ITEMS TABLE ======== -->
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>ITEMS</th>
+      <th>QTY</th>
+      <th>AMOUNT</th>
+      <th>DISCOUNT</th>
+      <th>GST(%)</th>
+      <th>TOTAL</th>
+    </tr>
+  </thead>
+
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>{{itemName}}</td>
+      <td>{{qty}}</td>
+      <td>{{amount}}</td>
+      <td>{{discount}}</td>
+      <td>{{gst}}</td>
+      <td>{{totalAmount}}</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ======== SUMMARY ======== -->
+<div class="summary">
+    <p><strong>Total Payable Amount:</strong> {{payableAmount}}</p>
+    <p><strong>Paid Via:</strong> {{paidVia}}</p>
+    <p><strong>Transaction ID:</strong> {{transactionId}}</p>
+</div>
+
+<p style="margin-top:20px;">
+<strong>Bill Created By:</strong> {{createdBy}} |
+<strong>Created On:</strong> {{createdOn}}
+</p>
+
+<!-- QR SECTION -->
+<!-- <div class="qr-section">
+    <img src="{{qrImage}}" alt="QR Code" />
+    <div>
+        Scan QR code to book an appointment <br>
+        with your doctor or download your old <br>
+        digital prescription.
+    </div>
+</div> -->
+
+<!-- FOOTER -->
+<div class="footer">
+    <div class="footer-line"></div>
+    {{clinicName}} | {{clinicPhone}} | {{clinicEmail}}
+</div>
+
+</body>
+</html>
