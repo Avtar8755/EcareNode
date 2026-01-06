@@ -973,7 +973,7 @@ exports.addPaymentFromAppointment = async (req, res) => {
       paidVia: payment_method,
       transactionId: transaction_number || "N/A",
 
-      createdBy: "Reception",
+      createdBy: req.userId,
       createdOn: moment().format("DD/MM/YYYY")
     };
 
