@@ -821,10 +821,10 @@ exports.addPaymentFromAppointment = async (req, res) => {
             (async () => {
                 try {
                     sendEmail(
-                        "dheeraj.sh@amysoftech.in",  
-                        null,                
-                        "Your Appointment Payment Invoice", 
-                        "",                  
+                        "dheeraj.sh@amysoftech.in",
+                        null,
+                        "Your Appointment Payment Invoice",
+                        "",
                         `
   <p>Hello ${receiptData.patientName},</p>
   <p>Thank you for your payment.</p>

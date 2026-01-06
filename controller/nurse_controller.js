@@ -16,7 +16,7 @@ const ChatRoom = require("../models/chat_process/ChatRoom")
 const logger = require("../utlis/logger");
 const mailQueue = require("../config/queue");
 require('dotenv').config();
-const {sendNotification}=require("../utlis/notificationServices")
+const { sendNotification } = require("../utlis/notificationServices")
 
 async function getNextCode() {
     const counter = await Counter.findOneAndUpdate(
@@ -513,6 +513,7 @@ exports.bookAppoinmentForPatient = async (req, res) => {
 
         await newAppoinment.save();
 
+
         const populatedAppointment = await BookAppoinment.findById(newAppoinment._id)
             .populate({
                 path: "doctor_id",
@@ -529,6 +530,32 @@ exports.bookAppoinmentForPatient = async (req, res) => {
                 "patient_id",
                 "name email phone code relation age dob bloodGroup gender"
             );
+
+        const doctor = await User.findById(doctor_id).select("fcmTokens name hospital_id");
+        const nurses = await User.find({
+            role: "nurse",
+            hospital_id: doctor.hospital_id,
+            fcmTokens: { $exists: true, $ne: [] },
+        }).select("fcmTokens");
+
+        const tokens = [
+            ...(doctor?.fcmTokens || []),
+            ...nurses.flatMap(n => n.fcmTokens || []),
+        ];
+
+        console.log("📲 FCM tokens (BOOK):", tokens);
+
+        if (tokens.length > 0) {
+            await sendNotification({
+                tokens,
+                title: "New Appointment Booked",
+                body: `Patient ${checkPatient.name} booked appointment on ${appointmentDate} at ${timeSlot}`,
+                data: {
+                    appointmentId: newAppoinment._id.toString(),
+                    type: "APPOINTMENT_BOOKED",
+                },
+            });
+        }
 
         return res.status(200).json({
             status: "1",
@@ -697,32 +724,32 @@ exports.addDoctorLeave = async (req, res) => {
             //     }
             // }
             for (const app of appointments) {
-        const patient = app.patient_id;
-        if (!patient) continue;
+                const patient = app.patient_id;
+                if (!patient) continue;
 
-        // ✉️ Queue email
-        if (patient.email) {
-          mailQueue.add({
-            to: patient.email,
-            subject: "Appointment Cancelled",
-            text: `Dear ${patient.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
-          });
-        }
+                // ✉️ Queue email
+                if (patient.email) {
+                    mailQueue.add({
+                        to: patient.email,
+                        subject: "Appointment Cancelled",
+                        text: `Dear ${patient.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
+                    });
+                }
 
-        // 🔔 Send FCM notification (multi-device)
-        if (Array.isArray(patient.fcmTokens) && patient.fcmTokens.length > 0) {
-          await sendNotification({
-            tokens: patient.fcmTokens,
-            title: "Appointment Cancelled",
-            body: `Your appointment on ${app.appointmentDate} was cancelled as the doctor is on leave.`,
-            data: {
-              screen: "AppointmentList",
-              appointmentDate: app.appointmentDate.toString(),
-            },
-          });
-          console.log(`📱 Push sent to ${patient.name}`);
-        }
-      }
+                // 🔔 Send FCM notification (multi-device)
+                if (Array.isArray(patient.fcmTokens) && patient.fcmTokens.length > 0) {
+                    await sendNotification({
+                        tokens: patient.fcmTokens,
+                        title: "Appointment Cancelled",
+                        body: `Your appointment on ${app.appointmentDate} was cancelled as the doctor is on leave.`,
+                        data: {
+                            screen: "AppointmentList",
+                            appointmentDate: app.appointmentDate.toString(),
+                        },
+                    });
+                    console.log(`📱 Push sent to ${patient.name}`);
+                }
+            }
         }
 
         logger.info(
@@ -1283,6 +1310,25 @@ exports.appoinmentsAcceptCancelled = async (req, res) => {
             console.log(`📩 Mail job queued for ${appointment.patient_id.email}: ${subject}`);
 
         }
+
+        const patient = await User.findById(appointment.patient_id._id).select("fcmTokens name");
+        const tokens = patient?.fcmTokens || [];
+        console.log("📲 FCM tokens (CANCEL/CONFIRM):", tokens);
+
+        if (tokens.length > 0) {
+            await sendNotification({
+                tokens,
+                title: `Appointment ${appointment.status}`,
+                body: `Your appointment on ${appointment.appointmentDate} has been ${appointment.status.toLowerCase()}`,
+                data: {
+                    appointmentId: appointment._id.toString(),
+                    type: appointment.status === "Confirmed"
+                        ? "APPOINTMENT_CONFIRMED"
+                        : "APPOINTMENT_CANCELLED",
+                },
+            });
+        }
+
 
         return res.status(200).json({
             status: "1",
