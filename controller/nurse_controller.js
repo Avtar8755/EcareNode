@@ -530,32 +530,57 @@ exports.bookAppoinmentForPatient = async (req, res) => {
                 "patient_id",
                 "name email phone code relation age dob bloodGroup gender"
             );
+        const createdByUser = await User.findById(createdBy).select("role name");
 
-        const doctor = await User.findById(doctor_id).select("fcmTokens name hospital_id");
+        console.log("👤 Appointment booked by:", {
+            role: createdByUser.role,
+            name: createdByUser.name,
+        });
+
+        const notifyTokens = new Set();
+       
         const nurses = await User.find({
             role: "nurse",
-            hospital_id: doctor.hospital_id,
+            hospital_id: checkDoctor.hospital_id,
             fcmTokens: { $exists: true, $ne: [] },
         }).select("fcmTokens");
 
-        const tokens = [
-            ...(doctor?.fcmTokens || []),
-            ...nurses.flatMap(n => n.fcmTokens || []),
-        ];
+        if (createdByUser.role === "patient") {
+            console.log("➡️ Patient booked → Notify Doctor + Nurses");
+            checkDoctor.fcmTokens?.forEach(t => notifyTokens.add(t));
+            nurses.forEach(n => n.fcmTokens.forEach(t => notifyTokens.add(t)));
+        }
 
-        console.log("📲 FCM tokens (BOOK):", tokens);
+        if (createdByUser.role === "nurse") {
+            console.log("➡️ Nurse booked → Notify Doctor + Patient");
 
-        if (tokens.length > 0) {
+            checkDoctor.fcmTokens?.forEach(t => notifyTokens.add(t));
+            checkPatient.fcmTokens?.forEach(t => notifyTokens.add(t));
+        }
+
+        if (createdByUser.role === "doctor") {
+            console.log("➡️ Doctor booked → Notify Patient + Nurses");
+
+            checkPatient.fcmTokens?.forEach(t => notifyTokens.add(t));
+            nurses.forEach(n => n.fcmTokens.forEach(t => notifyTokens.add(t)));
+        }
+
+        const finalTokens = Array.from(notifyTokens);
+
+        console.log("📲 ECare | Notification Tokens:", finalTokens);
+
+        if (finalTokens.length > 0) {
             await sendNotification({
-                tokens,
-                title: "New Appointment Booked",
-                body: `Patient ${checkPatient.name} booked appointment on ${appointmentDate} at ${timeSlot}`,
+                tokens: finalTokens,
+                title: "ECare – New Appointment Booked",
+                body: `Appointment on ${appointmentDate} at ${timeSlot}`,
                 data: {
                     appointmentId: newAppoinment._id.toString(),
                     type: "APPOINTMENT_BOOKED",
                 },
             });
         }
+
 
         return res.status(200).json({
             status: "1",
@@ -673,97 +698,239 @@ exports.getAllDoctorAppoinment = async (req, res) => {
     }
 };
 
+// exports.addDoctorLeave = async (req, res) => {
+//     try {
+//         const { doctor_id, leave_date, reason } = req.body;
+
+//         const existLeave = await DoctorLeave.findOne({ doctor_id, leave_date });
+//         if (existLeave) {
+//             logger.info(`Leave already exists for doctor ${doctor_id} on ${leave_date}`);
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Leave already assigned for this date"
+//             });
+//         }
+
+//         const newLeave = new DoctorLeave({
+//             doctor_id,
+//             leave_date,
+//             reason,
+//             createdBy: req.userId
+//         });
+//         await newLeave.save();
+
+
+//         const appointments = await BookAppoinment.find({
+//             doctor_id,
+//             appointmentDate: leave_date,
+//             status: { $nin: ["Cancelled", "Completed"] }
+//         }).populate("patient_id", "name email fcmTokens");
+
+//         if (appointments.length > 0) {
+
+//             await BookAppoinment.updateMany(
+//                 { doctor_id, appointmentDate: leave_date },
+//                 { $set: { status: "Cancelled", updatedAt: new Date() } }
+//             );
+
+
+
+//             for (const app of appointments) {
+//                 const patient = app.patient_id;
+//                 if (!patient) continue;
+
+//                 // ✉️ Queue email
+//                 if (patient.email) {
+//                     mailQueue.add({
+//                         to: patient.email,
+//                         subject: "Appointment Cancelled",
+//                         text: `Dear ${patient.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
+//                     });
+//                 }
+
+//                 // 🔔 Send FCM notification (multi-device)
+//                 if (Array.isArray(patient.fcmTokens) && patient.fcmTokens.length > 0) {
+//                     await sendNotification({
+//                         tokens: patient.fcmTokens,
+//                         title: "Appointment Cancelled",
+//                         body: `Your appointment on ${app.appointmentDate} was cancelled as the doctor is on leave.`,
+//                         data: {
+//                             screen: "AppointmentList",
+//                             appointmentDate: app.appointmentDate.toString(),
+//                         },
+//                     });
+//                     console.log(`📱 Push sent to ${patient.name}`);
+//                 }
+//             }
+//         }
+
+//         logger.info(
+//             `✅ Doctor leave added for doctor ${doctor_id} on ${leave_date}, total ${appointments.length} appointments cancelled`
+//         );
+
+//         return res.status(200).json({
+//             status: "1",
+//             message: "Doctor leave added, appointments cancelled & patients notified"
+//         });
+
+//     } catch (error) {
+//         logger.error(`❌ Error adding doctor leave: ${error.message}`);
+//         return res.status(500).json({ status: "0", message: error.message });
+//     }
+// };
+
+
 exports.addDoctorLeave = async (req, res) => {
     try {
         const { doctor_id, leave_date, reason } = req.body;
 
-        const existLeave = await DoctorLeave.findOne({ doctor_id, leave_date });
-        if (existLeave) {
-            logger.info(`Leave already exists for doctor ${doctor_id} on ${leave_date}`);
+        // 🔐 Validation
+        if (!doctor_id || !leave_date) {
             return res.status(400).json({
                 status: "0",
-                message: "Leave already assigned for this date"
+                message: "Doctor ID and leave date are required",
             });
         }
 
+        if (!mongoose.Types.ObjectId.isValid(doctor_id)) {
+            return res.status(400).json({
+                status: "0",
+                message: "Invalid doctor ID",
+            });
+        }
+
+        // 🔁 Duplicate leave check
+        const existLeave = await DoctorLeave.findOne({ doctor_id, leave_date });
+        if (existLeave) {
+            return res.status(400).json({
+                status: "0",
+                message: "Leave already assigned for this date",
+            });
+        }
+
+        // ✅ Save doctor leave
         const newLeave = new DoctorLeave({
             doctor_id,
             leave_date,
             reason,
-            createdBy: req.userId
+            createdBy: req.userId,
         });
+
         await newLeave.save();
 
-
+        // 🔍 Find affected appointments
         const appointments = await BookAppoinment.find({
             doctor_id,
             appointmentDate: leave_date,
-            status: { $nin: ["Cancelled", "Completed"] }
+            status: { $nin: ["Cancelled", "Completed"] },
         }).populate("patient_id", "name email fcmTokens");
 
-        if (appointments.length > 0) {
+        if (appointments.length === 0) {
+            return res.status(200).json({
+                status: "1",
+                message: "Doctor leave added (no appointments found)",
+            });
+        }
 
-            await BookAppoinment.updateMany(
-                { doctor_id, appointmentDate: leave_date },
-                { $set: { status: "Cancelled", updatedAt: new Date() } }
-            );
+        // ❌ Cancel appointments
+        await BookAppoinment.updateMany(
+            { doctor_id, appointmentDate: leave_date },
+            {
+                $set: {
+                    status: "Cancelled",
+                    updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
+                    updatedBy: req.userId,
+                },
+            }
+        );
 
+        const emailJobs = [];
+        const allTokens = [];
+        const notifiedPatients = new Set();
 
-            // for (const app of appointments) {
-            //     if (app.patient_id && app.patient_id.email) {
-            //         mailQueue.add({
-            //             to: app.patient_id.email,
-            //             subject: "Appointment Cancelled",
-            //             text: `Dear ${app.patient_id.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
-            //         });
-            //         console.log("📩 Mail job queued for:", app.patient_id.email);
-            //         logger.info(
-            //             `📩 Mail queued for patient ${app.patient_id.name} <${app.patient_id.email}> (Doctor: ${doctor_id}, Date: ${leave_date})`
-            //         );
+        // 📲 Notify patients
+        for (const app of appointments) {
+            const patient = app.patient_id;
+            if (!patient) continue;
 
-            //     }
-            // }
-            for (const app of appointments) {
-                const patient = app.patient_id;
-                if (!patient) continue;
+            const patientId = patient._id.toString();
+            if (notifiedPatients.has(patientId)) continue;
+            notifiedPatients.add(patientId);
 
-                // ✉️ Queue email
-                if (patient.email) {
-                    mailQueue.add({
-                        to: patient.email,
-                        subject: "Appointment Cancelled",
-                        text: `Dear ${patient.name},\n\nYour appointment on ${app.appointmentDate} has been cancelled because the doctor is on leave.\n\nSorry for the inconvenience.`,
-                    });
+            // 📧 Email
+            if (patient.email) {
+                emailJobs.push({
+                    to: patient.email,
+                    subject: "ECare | Appointment Cancelled",
+                    text: `Dear ${patient.name},
+
+Your appointment on ${leave_date} has been cancelled because the doctor is on leave.
+
+We apologise for the inconvenience.
+Please book another slot via ECare.
+
+Regards,
+ECare Team`,
+                });
+            }
+
+            // 📲 Push tokens
+            if (Array.isArray(patient.fcmTokens)) {
+                allTokens.push(...patient.fcmTokens);
+            }
+        }
+
+        // 📧 Queue emails
+        for (const job of emailJobs) {
+            mailQueue.add(job);
+        }
+
+        // 🔔 Send PUSH (single multicast)
+        if (allTokens.length > 0) {
+            const response = await sendNotification({
+                tokens: allTokens,
+                title: "ECare – Appointment Cancelled",
+                body: `Your appointment on ${leave_date} was cancelled as the doctor is on leave.`,
+                data: {
+                    type: "DOCTOR_LEAVE",
+                    appointmentDate: leave_date.toString(),
+                    screen: "AppointmentList",
+                },
+            });
+
+            // 🧹 Remove invalid tokens
+            const invalidTokens = [];
+            response.responses.forEach((r, i) => {
+                if (!r.success) {
+                    invalidTokens.push(allTokens[i]);
                 }
+            });
 
-                // 🔔 Send FCM notification (multi-device)
-                if (Array.isArray(patient.fcmTokens) && patient.fcmTokens.length > 0) {
-                    await sendNotification({
-                        tokens: patient.fcmTokens,
-                        title: "Appointment Cancelled",
-                        body: `Your appointment on ${app.appointmentDate} was cancelled as the doctor is on leave.`,
-                        data: {
-                            screen: "AppointmentList",
-                            appointmentDate: app.appointmentDate.toString(),
-                        },
-                    });
-                    console.log(`📱 Push sent to ${patient.name}`);
-                }
+            if (invalidTokens.length > 0) {
+                await User.updateMany(
+                    { fcmTokens: { $in: invalidTokens } },
+                    { $pull: { fcmTokens: { $in: invalidTokens } } }
+                );
+                logger.warn(`🧹 Removed invalid FCM tokens: ${invalidTokens.length}`);
             }
         }
 
         logger.info(
-            `✅ Doctor leave added for doctor ${doctor_id} on ${leave_date}, total ${appointments.length} appointments cancelled`
+            `✅ ECare | Doctor leave added. ${appointments.length} appointments cancelled & patients notified`
         );
 
         return res.status(200).json({
             status: "1",
-            message: "Doctor leave added, appointments cancelled & patients notified"
+            message:
+                "Doctor leave added, appointments cancelled & patients notified via ECare",
+            cancelledAppointments: appointments.length,
         });
-
     } catch (error) {
-        logger.error(`❌ Error adding doctor leave: ${error.message}`);
-        return res.status(500).json({ status: "0", message: error.message });
+        logger.error(`❌ ECare | Error adding doctor leave: ${error.message}`);
+        return res.status(500).json({
+            status: "0",
+            message: error.message,
+        });
     }
 };
 
