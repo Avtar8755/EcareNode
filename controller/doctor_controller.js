@@ -664,199 +664,425 @@ exports.getPaymentsForDoctorWise = async (req, res) => {
     }
 };
 
+//Commented worked on 06/jan/2026
+// exports.addPaymentFromAppointment = async (req, res) => {
+//     try {
+//         if (!req.body) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Request body is empty.Please provide require field(s)"
+//             })
+//         }
+
+//         const { payment_method, transaction_number, amount, patient_id, doctor_id, appointment_id } = req.body;
+
+//         if (!payment_method || !amount || !doctor_id || !patient_id || !appointment_id) {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "Please provide payment_method, amount, patient_id, doctor_id, appointment_id"
+//             });
+//         }
+
+//         // const oldAppointment = await BookAppoinment.findById(appointment_id).populate("patient_id doctor_id");
+//         const oldAppointment = await BookAppoinment.findById(appointment_id)
+//             .populate({
+//                 path: "doctor_id",
+//                 populate: [
+//                     { path: "specialization", select: "name" },
+//                     { path: "qualification", select: "name" },
+//                     { path: "department", select: "name" },
+//                     { path: "hospital_id", select: "hospital_name" }
+//                 ]
+//             })
+//             .populate("patient_id");
+
+
+//         console.log(`appoinment details ${oldAppointment}`);
+
+//         if (!oldAppointment) {
+//             return res.status(404).json({ status: "0", message: "Appointment not found" });
+//         }
+
+//         if (oldAppointment.status !== "Pending") {
+//             return res.status(400).json({
+//                 status: "0",
+//                 message: "This appointment already has a payment"
+//             });
+//         }
+
+//         const newPayment = new Payment({
+//             payment_method,
+//             transaction_number: transaction_number || null,
+//             amount,
+//             patient_id,
+//             doctor_id,
+//             appointment_id,
+//         });
+
+//         await newPayment.save();
+
+//         oldAppointment.status = "Confirmed";
+//         oldAppointment.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+//         oldAppointment.updatedBy = req.userId;
+//         await oldAppointment.save();
+//         const receiptData = {
+//             // Clinic Details
+//             clinicName: oldAppointment.doctor_id?.hospital_id?.hospital_name || "Clinic",
+//             clinicAddress1: "Shop no. 37, S2S Square",
+//             clinicAddress2: "Near Sohrab Gate Bus Stand",
+//             clinicAddress3: "Garh Road, Meerut, Uttar Pradesh",
+//             clinicPhone: "9259679607",
+//             clinicEmail: "gastrohealclinic@gmail.com",
+
+//             // Bill Details
+//             billNumber: oldAppointment.code,
+//             receiptNo: newPayment._id.toString(),
+//             billDate: moment().format("DD MMM YYYY, hh:mm A"),
+
+//             // Patient Details
+//             patientName: oldAppointment.patient_id?.name || "N/A",
+//             patientID: oldAppointment.patient_id?.code || "N/A",
+//             patientMobile: oldAppointment.patient_id?.phone || "N/A",
+
+//             // Doctor Details
+//             doctorName: oldAppointment.doctor_id?.name || "N/A",
+//             specialization:
+//                 oldAppointment.doctor_id?.specialization?.[0]?.name || "N/A",
+//             qualification:
+//                 oldAppointment.doctor_id?.qualification?.[0]?.name || "N/A",
+//             department: oldAppointment.doctor_id?.department?.name || "N/A",
+
+//             // Payment Details
+//             itemName: "Consultation Fee",
+//             qty: 1,
+//             amount: amount,
+//             discount: 0,
+//             gst: 0,
+//             totalAmount: amount,
+//             payableAmount: amount,
+//             paidVia: payment_method,
+//             transactionId: transaction_number || "N/A",
+
+//             // Footer
+//             createdBy: "Reception",
+//             createdOn: moment().format("DD/MM/YYYY"),
+//         };
+
+
+
+
+//         const templatePath = path.join(__dirname, "../pdf/invoice.html");
+
+//         if (!fs.existsSync(templatePath)) {
+//             console.log("❌ invoice.html not found at:", templatePath);
+//         }
+
+//         let html = "";
+//         try {
+//             html = fs.readFileSync(templatePath, "utf8");
+//         } catch (err) {
+//             html = "<h1>Invoice</h1><p>Template file missing</p>";
+//         }
+
+//         Object.keys(receiptData).forEach(key => {
+//             html = html.replace(`{{${key}}}`, receiptData[key]);
+//         });
+
+//         // const browser = await puppeteer.launch({ headless: "new" });
+//         const browser = await puppeteer.launch({
+//   headless: true,
+//   args: [
+//     "--no-sandbox",
+//     "--disable-setuid-sandbox",
+//     "--disable-dev-shm-usage",
+//     "--disable-gpu",
+//     "--single-process"
+//   ]
+// });
+//         const page = await browser.newPage();
+//         await page.setContent(html, { waitUntil: "networkidle0" });
+
+//         const pdfBuffer = await page.pdf({
+//             format: "A4",
+//             printBackground: true,
+//             margin: { top: "20px", bottom: "20px" },
+//         });
+
+//         await browser.close();
+
+
+//         const invoiceDir = path.join(__dirname, "../uploads/invoices");
+
+//         if (!fs.existsSync(invoiceDir)) {
+//             fs.mkdirSync(invoiceDir, { recursive: true });
+//             console.log("📁 invoices folder created");
+//         }
+
+//         const fileName = `invoice_${Date.now()}.pdf`;
+//         const filePath = path.join(invoiceDir, fileName);
+
+//         fs.writeFileSync(filePath, pdfBuffer);
+
+//         const baseUrl = process.env.BASE_URL;
+//         const pdfUrl = `${baseUrl}/uploads/invoices/${fileName}`;
+
+
+//         if (receiptData.email) {
+//             (async () => {
+//                 try {
+//                     sendEmail(
+//                         "dheeraj.sh@amysoftech.in",
+//                         null,
+//                         "Your Appointment Payment Invoice",
+//                         "",
+//                         `
+//   <p>Hello ${receiptData.patientName},</p>
+//   <p>Thank you for your payment.</p>
+//   <p>You can download your invoice here:</p>
+//   <a href="${pdfUrl}">${pdfUrl}</a>
+//   `
+//                     );
+
+//                 } catch (mailErr) {
+//                     console.log("❌ Email send failed:", mailErr.message);
+//                 }
+//             })();
+//         }
+
+//         return res.status(200).json({
+//             status: "1",
+//             message: "Payment successful, invoice emailed",
+//             data: newPayment,
+//             pdfUrl: pdfUrl
+//         });
+
+//     } catch (error) {
+//         console.log(error);
+//         return res.status(500).json({
+//             status: "0",
+//             message: error.message
+//         });
+//     }
+// };
+
+const fs = require("fs");
+const path = require("path");
+const moment = require("moment-timezone");
+const puppeteer = require("puppeteer");
 
 exports.addPaymentFromAppointment = async (req, res) => {
-    try {
-        if (!req.body) {
-            return res.status(400).json({
-                status: "0",
-                message: "Request body is empty.Please provide require field(s)"
-            })
-        }
+  try {
+    /* ================= BASIC VALIDATION ================= */
 
-        const { payment_method, transaction_number, amount, patient_id, doctor_id, appointment_id } = req.body;
-
-        if (!payment_method || !amount || !doctor_id || !patient_id || !appointment_id) {
-            return res.status(400).json({
-                status: "0",
-                message: "Please provide payment_method, amount, patient_id, doctor_id, appointment_id"
-            });
-        }
-
-        // const oldAppointment = await BookAppoinment.findById(appointment_id).populate("patient_id doctor_id");
-        const oldAppointment = await BookAppoinment.findById(appointment_id)
-            .populate({
-                path: "doctor_id",
-                populate: [
-                    { path: "specialization", select: "name" },
-                    { path: "qualification", select: "name" },
-                    { path: "department", select: "name" },
-                    { path: "hospital_id", select: "hospital_name" }
-                ]
-            })
-            .populate("patient_id");
-
-
-        console.log(`appoinment details ${oldAppointment}`);
-
-        if (!oldAppointment) {
-            return res.status(404).json({ status: "0", message: "Appointment not found" });
-        }
-
-        if (oldAppointment.status !== "Pending") {
-            return res.status(400).json({
-                status: "0",
-                message: "This appointment already has a payment"
-            });
-        }
-
-        const newPayment = new Payment({
-            payment_method,
-            transaction_number: transaction_number || null,
-            amount,
-            patient_id,
-            doctor_id,
-            appointment_id,
-        });
-
-        await newPayment.save();
-
-        oldAppointment.status = "Confirmed";
-        oldAppointment.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
-        oldAppointment.updatedBy = req.userId;
-        await oldAppointment.save();
-        const receiptData = {
-            // Clinic Details
-            clinicName: oldAppointment.doctor_id?.hospital_id?.hospital_name || "Clinic",
-            clinicAddress1: "Shop no. 37, S2S Square",
-            clinicAddress2: "Near Sohrab Gate Bus Stand",
-            clinicAddress3: "Garh Road, Meerut, Uttar Pradesh",
-            clinicPhone: "9259679607",
-            clinicEmail: "gastrohealclinic@gmail.com",
-
-            // Bill Details
-            billNumber: oldAppointment.code,
-            receiptNo: newPayment._id.toString(),
-            billDate: moment().format("DD MMM YYYY, hh:mm A"),
-
-            // Patient Details
-            patientName: oldAppointment.patient_id?.name || "N/A",
-            patientID: oldAppointment.patient_id?.code || "N/A",
-            patientMobile: oldAppointment.patient_id?.phone || "N/A",
-
-            // Doctor Details
-            doctorName: oldAppointment.doctor_id?.name || "N/A",
-            specialization:
-                oldAppointment.doctor_id?.specialization?.[0]?.name || "N/A",
-            qualification:
-                oldAppointment.doctor_id?.qualification?.[0]?.name || "N/A",
-            department: oldAppointment.doctor_id?.department?.name || "N/A",
-
-            // Payment Details
-            itemName: "Consultation Fee",
-            qty: 1,
-            amount: amount,
-            discount: 0,
-            gst: 0,
-            totalAmount: amount,
-            payableAmount: amount,
-            paidVia: payment_method,
-            transactionId: transaction_number || "N/A",
-
-            // Footer
-            createdBy: "Reception",
-            createdOn: moment().format("DD/MM/YYYY"),
-        };
-
-
-
-
-        const templatePath = path.join(__dirname, "../pdf/invoice.html");
-
-        if (!fs.existsSync(templatePath)) {
-            console.log("❌ invoice.html not found at:", templatePath);
-        }
-
-        let html = "";
-        try {
-            html = fs.readFileSync(templatePath, "utf8");
-        } catch (err) {
-            html = "<h1>Invoice</h1><p>Template file missing</p>";
-        }
-
-        Object.keys(receiptData).forEach(key => {
-            html = html.replace(`{{${key}}}`, receiptData[key]);
-        });
-
-        const browser = await puppeteer.launch({ headless: "new" });
-        const page = await browser.newPage();
-        await page.setContent(html, { waitUntil: "networkidle0" });
-
-        const pdfBuffer = await page.pdf({
-            format: "A4",
-            printBackground: true,
-            margin: { top: "20px", bottom: "20px" },
-        });
-
-        await browser.close();
-
-
-        const invoiceDir = path.join(__dirname, "../uploads/invoices");
-
-        if (!fs.existsSync(invoiceDir)) {
-            fs.mkdirSync(invoiceDir, { recursive: true });
-            console.log("📁 invoices folder created");
-        }
-
-        const fileName = `invoice_${Date.now()}.pdf`;
-        const filePath = path.join(invoiceDir, fileName);
-
-        fs.writeFileSync(filePath, pdfBuffer);
-
-        const baseUrl = process.env.BASE_URL;
-        const pdfUrl = `${baseUrl}/uploads/invoices/${fileName}`;
-
-
-        if (receiptData.email) {
-            (async () => {
-                try {
-                    sendEmail(
-                        "dheeraj.sh@amysoftech.in",
-                        null,
-                        "Your Appointment Payment Invoice",
-                        "",
-                        `
-  <p>Hello ${receiptData.patientName},</p>
-  <p>Thank you for your payment.</p>
-  <p>You can download your invoice here:</p>
-  <a href="${pdfUrl}">${pdfUrl}</a>
-  `
-                    );
-
-                } catch (mailErr) {
-                    console.log("❌ Email send failed:", mailErr.message);
-                }
-            })();
-        }
-
-        return res.status(200).json({
-            status: "1",
-            message: "Payment successful, invoice emailed",
-            data: newPayment,
-            pdfUrl: pdfUrl
-        });
-
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({
-            status: "0",
-            message: error.message
-        });
+    if (!req.body) {
+      return res.status(400).json({
+        status: "0",
+        message: "Request body is empty"
+      });
     }
+
+    const {
+      payment_method,
+      transaction_number,
+      amount,
+      patient_id,
+      doctor_id,
+      appointment_id
+    } = req.body;
+
+    if (!payment_method || !amount || !doctor_id || !patient_id || !appointment_id) {
+      return res.status(400).json({
+        status: "0",
+        message: "Missing required fields"
+      });
+    }
+
+    /* ================= FETCH APPOINTMENT ================= */
+
+    const oldAppointment = await BookAppoinment.findById(appointment_id)
+      .populate({
+        path: "doctor_id",
+        populate: [
+          { path: "specialization", select: "name" },
+          { path: "qualification", select: "name" },
+          { path: "department", select: "name" },
+          { path: "hospital_id", select: "hospital_name" }
+        ]
+      })
+      .populate("patient_id");
+
+    if (!oldAppointment) {
+      return res.status(404).json({ status: "0", message: "Appointment not found" });
+    }
+
+    if (oldAppointment.status !== "Pending") {
+      return res.status(400).json({
+        status: "0",
+        message: "Payment already completed for this appointment"
+      });
+    }
+
+    /* ================= SAVE PAYMENT ================= */
+
+    const newPayment = new Payment({
+      payment_method,
+      transaction_number: transaction_number || null,
+      amount,
+      patient_id,
+      doctor_id,
+      appointment_id
+    });
+
+    await newPayment.save();
+
+    /* ================= CONFIRM APPOINTMENT ================= */
+
+    oldAppointment.status = "Confirmed";
+    oldAppointment.updatedAt = moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss");
+    oldAppointment.updatedBy = req.userId;
+    await oldAppointment.save();
+
+    console.log("✅ Payment saved & appointment confirmed");
+
+    /* ================= RECEIPT DATA ================= */
+
+    const receiptData = {
+      clinicName: oldAppointment.doctor_id?.hospital_id?.hospital_name || "Clinic",
+      clinicAddress1: "Shop no. 37, S2S Square",
+      clinicAddress2: "Near Sohrab Gate Bus Stand",
+      clinicAddress3: "Garh Road, Meerut, Uttar Pradesh",
+      clinicPhone: "9259679607",
+      clinicEmail: "gastrohealclinic@gmail.com",
+
+      billNumber: oldAppointment.code,
+      receiptNo: newPayment._id.toString(),
+      billDate: moment().format("DD MMM YYYY, hh:mm A"),
+
+      patientName: oldAppointment.patient_id?.name || "N/A",
+      patientID: oldAppointment.patient_id?.code || "N/A",
+      patientMobile: oldAppointment.patient_id?.phone || "N/A",
+
+      doctorName: oldAppointment.doctor_id?.name || "N/A",
+      specialization: oldAppointment.doctor_id?.specialization?.[0]?.name || "N/A",
+      qualification: oldAppointment.doctor_id?.qualification?.[0]?.name || "N/A",
+      department: oldAppointment.doctor_id?.department?.name || "N/A",
+
+      itemName: "Consultation Fee",
+      qty: 1,
+      amount,
+      discount: 0,
+      gst: 0,
+      totalAmount: amount,
+      payableAmount: amount,
+      paidVia: payment_method,
+      transactionId: transaction_number || "N/A",
+
+      createdBy: "Reception",
+      createdOn: moment().format("DD/MM/YYYY")
+    };
+
+    /* ================= LOAD HTML TEMPLATE ================= */
+
+    const templatePath = path.join(__dirname, "../pdf/invoice.html");
+    let html = "<h1>Invoice</h1>";
+
+    if (fs.existsSync(templatePath)) {
+      html = fs.readFileSync(templatePath, "utf8");
+    }
+
+    for (const [key, value] of Object.entries(receiptData)) {
+      const regex = new RegExp(`{{${key}}}`, "g");
+      html = html.replace(regex, value ?? "");
+    }
+
+    /* ================= PDF GENERATION (SAFE) ================= */
+
+    let pdfUrl = null;
+
+    try {
+      const browser = await puppeteer.launch({
+        headless: true,
+        args: [
+          "--no-sandbox",
+          "--disable-setuid-sandbox",
+          "--disable-dev-shm-usage",
+          "--disable-gpu",
+          "--single-process"
+        ]
+      });
+
+      const page = await browser.newPage();
+      await page.setContent(html, { waitUntil: "networkidle0" });
+
+      const pdfBuffer = await page.pdf({
+        format: "A4",
+        printBackground: true
+      });
+
+      await browser.close();
+
+      const invoiceDir = path.join(__dirname, "../uploads/invoices");
+      if (!fs.existsSync(invoiceDir)) {
+        fs.mkdirSync(invoiceDir, { recursive: true });
+      }
+
+      const fileName = `invoice_${Date.now()}.pdf`;
+      const filePath = path.join(invoiceDir, fileName);
+
+      fs.writeFileSync(filePath, pdfBuffer);
+
+      pdfUrl = `${process.env.BASE_URL}/uploads/invoices/${fileName}`;
+      console.log("📄 Invoice generated:", pdfUrl);
+
+    } catch (pdfErr) {
+      console.error("❌ PDF generation failed:", pdfErr.message);
+    }
+
+    /* ================= EMAIL (SAFE) ================= */
+
+    try {
+      const patientEmail = oldAppointment.patient_id?.email;
+      if (patientEmail && pdfUrl) {
+        sendEmail(
+          patientEmail,
+          null,
+          "Your Appointment Payment Invoice",
+          "",
+          `
+            <p>Hello ${receiptData.patientName},</p>
+            <p>Thank you for your payment.</p>
+            <p>Download your invoice:</p>
+            <a href="${pdfUrl}">${pdfUrl}</a>
+          `
+        );
+        console.log("📩 Invoice email sent");
+      }
+    } catch (mailErr) {
+      console.error("❌ Email failed:", mailErr.message);
+    }
+
+    /* ================= FINAL RESPONSE ================= */
+
+    return res.status(200).json({
+      status: "1",
+      message: pdfUrl
+        ? "Payment successful, invoice generated"
+        : "Payment successful, invoice pending",
+      data: newPayment,
+      pdfUrl
+    });
+
+  } catch (error) {
+    console.error("🔥 Critical error:", error);
+    return res.status(500).json({
+      status: "0",
+      message: "Internal server error"
+    });
+  }
 };
 
 
-//Old
+//Before 06/jan/2026
 // exports.addPaymentFromAppointment = async (req, res) => {
 //     try {
 
