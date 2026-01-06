@@ -1478,23 +1478,42 @@ exports.appoinmentsAcceptCancelled = async (req, res) => {
 
         }
 
-        const patient = await User.findById(appointment.patient_id._id).select("fcmTokens name");
-        const tokens = patient?.fcmTokens || [];
-        console.log("📲 FCM tokens (CANCEL/CONFIRM):", tokens);
+        try {
+      const patientId =
+        typeof appointment.patient_id === "object"
+          ? appointment.patient_id._id
+          : appointment.patient_id;
 
-        if (tokens.length > 0) {
-            await sendNotification({
-                tokens,
-                title: `Appointment ${appointment.status}`,
-                body: `Your appointment on ${appointment.appointmentDate} has been ${appointment.status.toLowerCase()}`,
-                data: {
-                    appointmentId: appointment._id.toString(),
-                    type: appointment.status === "Confirmed"
-                        ? "APPOINTMENT_CONFIRMED"
-                        : "APPOINTMENT_CANCELLED",
-                },
-            });
-        }
+      const patient = await User.findById(patientId).select("fcmTokens name");
+
+      const tokens = Array.isArray(patient?.fcmTokens)
+        ? patient.fcmTokens
+        : [];
+
+      console.log("📲 FCM tokens:", tokens);
+
+      if (tokens.length > 0) {
+        const result = await sendNotification({
+          tokens,
+          title: `ECare – Appointment ${appointment.status}`,
+          body: `Your appointment on ${appointment.appointmentDate} has been ${appointment.status.toLowerCase()}`,
+          data: {
+            appointmentId: appointment._id.toString(),
+            type:
+              appointment.status === "Confirmed"
+                ? "APPOINTMENT_CONFIRMED"
+                : "APPOINTMENT_CANCELLED",
+          },
+        });
+
+        console.log("✅ Push result:", result);
+      } else {
+        console.warn("⚠️ No FCM tokens found for patient");
+      }
+    } catch (notifyError) {
+      // 🔥 IMPORTANT: Notification failure should NOT fail API
+      console.error("❌ Push notification failed:", notifyError.message);
+    }
 
 
         return res.status(200).json({
