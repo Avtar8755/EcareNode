@@ -865,10 +865,6 @@ exports.getPaymentsForDoctorWise = async (req, res) => {
 //     }
 // };
 
-const fs = require("fs");
-const path = require("path");
-const moment = require("moment-timezone");
-const puppeteer = require("puppeteer");
 
 exports.addPaymentFromAppointment = async (req, res) => {
   try {
