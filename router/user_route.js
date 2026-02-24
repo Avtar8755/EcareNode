@@ -123,6 +123,34 @@ router.route('/changePassword')
         message:`Invalid request method. Use POST only, not ${req.method}`
     })
 })
+
+router.route('/forgotPassword')
+.post(user_controller.forgotPassword)
+.all((req,res)=>{
+    res.status(400).json({
+         status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/verifyOtp')
+.post(user_controller.verifyOtp)
+.all((req,res)=>{
+    res.status(400).json({
+         status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+router.route('/resetPassword')
+.post(user_controller.resetPassword)
+.all((req,res)=>{
+    res.status(400).json({
+         status:"0",
+        message:`Invalid request method. Use POST only, not ${req.method}`
+    })
+})
+
+
+
 router.route('/updateProfile')
 .post(verifyToken,checkPermission('full_access','view_patients','book_appointment'),profileUpdate.single('profile_image'),user_controller.updateProfile)
 .all((req,res)=>{

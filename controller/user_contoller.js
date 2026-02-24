@@ -15,7 +15,7 @@ const { error } = require('pdf-lib');
 require('dotenv').config();
 const EncryptionAES = require('../middleware/enc_aes/encryption');
 const firebase = require("../config/firebase")
-
+const crypto = require("crypto");
 
 function normalizeIds(input) {
   let ids = input;
@@ -1577,6 +1577,167 @@ exports.changePassword = async (req, res) => {
   } catch (err) {
     console.error(err);
     return res.status(500).json({ status: "0", message:err.message });
+  }
+};
+
+exports.forgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({
+        status: "0",
+        message: "Email is required"
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({
+        status: "0",
+        message: "User not found with this email"
+      });
+    }
+
+    // Generate 6 digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+    // 🔐 Hash OTP before saving
+    const hashedOtp = crypto
+      .createHash("sha256")
+      .update(otp)
+      .digest("hex");
+
+    user.resetOtp = hashedOtp;
+    user.resetOtpExpire = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+    await user.save();
+
+    // Email HTML
+    const html = `
+      <div style="font-family: Arial; padding: 20px;">
+        <h2>Password Reset OTP</h2>
+        <p>Your OTP for password reset is:</p>
+        <h1 style="color:#2b6cb0;">${otp}</h1>
+        <p>This OTP is valid for 10 minutes.</p>
+      </div>
+    `;
+
+    await sendEmail(
+      user.email,
+      null,
+      "Password Reset OTP - ECare",
+      `Your OTP is ${otp}`,
+      html
+    );
+
+    return res.status(200).json({
+      status: "1",
+      message: "OTP sent successfully to your email"
+    });
+
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({
+      status: "0",
+      message: err.message
+    });
+  }
+};
+
+exports.verifyOtp = async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp) {
+      return res.status(400).json({
+        status: "0",
+        message: "Email and OTP required"
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (!user || !user.resetOtp) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid request"
+      });
+    }
+
+    const hashedOtp = crypto
+      .createHash("sha256")
+      .update(otp)
+      .digest("hex");
+
+    if (user.resetOtp !== hashedOtp) {
+      return res.status(400).json({
+        status: "0",
+        message: "Invalid OTP"
+      });
+    }
+
+    if (user.resetOtpExpire < Date.now()) {
+      return res.status(400).json({
+        status: "0",
+        message: "OTP expired"
+      });
+    }
+
+    return res.status(200).json({
+      status: "1",
+      message: "OTP verified successfully"
+    });
+
+  } catch (err) {
+    return res.status(500).json({
+      status: "0",
+      message: err.message
+    });
+  }
+};
+
+
+exports.resetPassword = async (req, res) => {
+  try {
+    const { email, newPassword } = req.body;
+
+    if (!email || !newPassword) {
+      return res.status(400).json({
+        status: "0",
+        message: "Email and new password required"
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(400).json({
+        status: "0",
+        message: "User not found"
+      });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(newPassword, salt);
+
+    // Clear OTP
+    user.resetOtp = undefined;
+    user.resetOtpExpire = undefined;
+
+    await user.save();
+
+    return res.status(200).json({
+      status: "1",
+      message: "Password reset successful"
+    });
+
+  } catch (err) {
+    return res.status(500).json({
+      status: "0",
+      message: err.message
+    });
   }
 };
 

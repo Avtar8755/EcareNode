@@ -37,6 +37,12 @@ const userSchema = new mongoose.Schema({
   relation: String,
   patientWeight: String,
   additionalNotes: String,
+  resetOtp: {
+  type: String
+},
+resetOtpExpire: {
+  type: Date
+},
   fcmTokens: { type: [String], default: [] },
 
   createdBy: { type: String, ref: 'User', },
