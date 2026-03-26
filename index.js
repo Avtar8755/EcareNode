@@ -4,7 +4,12 @@ const cors = require('cors');
 const allRoutes = require('./router/main_route');
 const connectDataBase = require('./config/dbconfig');
 const seedRolesAndPermissions = require('./seed/seedRolesPermissions');
+const Appointment = require('./models/doctor/appoinments_model')
+const AppointmentPrescription = require('./models/patient_nurse/appointment_prescription_model')
+const { sendEmail } = require('./utlis/send_email')
+const User = require('./models/users/users_model')
 const path = require('path');
+const axios = require('axios');
 require('dotenv').config();
 
 const http = require('http');
@@ -41,7 +46,7 @@ const PORT = process.env.PORT || 9027;
 const onlineUsers = new Map();
 io.on("connection", (socket) => {
   console.log("🟢 User connected:", socket.id);
-logger.info(`🟢 User connected: ${socket.id}`);
+  logger.info(`🟢 User connected: ${socket.id}`);
 
   socket.on("joinRoom", (room_id) => {
     socket.join(room_id);
@@ -50,39 +55,39 @@ logger.info(`🟢 User connected: ${socket.id}`);
   });
 
   socket.on("sendMessage", async (data) => {
-  try {
-    const { room_id, sender_id,receiver_id = null, message, message_type = "text", file_url } = data;
+    try {
+      const { room_id, sender_id, receiver_id = null, message, message_type = "text", file_url } = data;
 
-    // Save the message
-    const newMessage = await ChatMessage.create({
-      room_id,
-      sender_id,
-      message,
-      message_type,
-      file_url,
-    });
+      // Save the message
+      const newMessage = await ChatMessage.create({
+        room_id,
+        sender_id,
+        message,
+        message_type,
+        file_url,
+      });
 
-    // ✅ Populate user info (name, role, certificate etc.)
-    const populatedMessage = await ChatMessage.findById(newMessage._id)
-      .populate("sender_id", "name role certificate");
+      // ✅ Populate user info (name, role, certificate etc.)
+      const populatedMessage = await ChatMessage.findById(newMessage._id)
+        .populate("sender_id", "name role certificate");
 
-    // Update last message in ChatRoom
-    await ChatRoom.updateOne(
-      { room_id },
-      { last_message: message, updatedAt: new Date() }
-    );
+      // Update last message in ChatRoom
+      await ChatRoom.updateOne(
+        { room_id },
+        { last_message: message, updatedAt: new Date() }
+      );
 
-    // ✅ Emit to all room users with sender info
-    io.to(room_id).emit("receiveMessage", populatedMessage);
-    io.emit("new_message", populatedMessage); // Global notification
+      // ✅ Emit to all room users with sender info
+      io.to(room_id).emit("receiveMessage", populatedMessage);
+      io.emit("new_message", populatedMessage); // Global notification
 
-    console.log(`💬 Message sent in room ${room_id}: ${message}`);
-    logger.info(`💬 Message sent in room ${room_id}: ${message}`);
-  } catch (err) {
-    console.error("❌ Error in sendMessage:", err);
-        logger.error(`❌ Error in sendMessage: ${err.message}`);
-  }
-});
+      console.log(`💬 Message sent in room ${room_id}: ${message}`);
+      logger.info(`💬 Message sent in room ${room_id}: ${message}`);
+    } catch (err) {
+      console.error("❌ Error in sendMessage:", err);
+      logger.error(`❌ Error in sendMessage: ${err.message}`);
+    }
+  });
 
 
   // socket.on("sendMessage", async (data) => {
@@ -115,54 +120,608 @@ logger.info(`🟢 User connected: ${socket.id}`);
 
   socket.on("disconnect", () => {
     console.log("🔴 User disconnected:", socket.id);
-       logger.info(`🔴 User disconnected: ${socket.id}`);
+    logger.info(`🔴 User disconnected: ${socket.id}`);
   });
 });
 
-server.listen(9027, '0.0.0.0', () => {
-  console.log("✅ Server running on port 9027");
+// 🔑 YOUR CONFIG
+const VERIFY_TOKEN = "my_verify_token_123";
+const ACCESS_TOKEN = "EAAR0kZBqr64gBRNRyi2lJdZCvdW2Qv3wKq1bbX7ZBy5sacm9gUkLemJ5VPjkI1PKESKJZBAYz01feyl6ZCtfYQ5hyRPA9X4GzJ3mCMi7Id9LeH0qXQi6tYYicxnhPliY0B3qsYYb6jS6OvXmpnvyNtkDG68LE3zEmDJZCDFuVaGxGKS3SjCbiXscukecbgbG8E38gnDu7ZAu2iwgEZAxfLJd2aunZBYitBN8ngZCV8EwmZBRnIUNs8uInettTxAkBdzRCZAaEbrtIZCwkclGDECpxX8fS";
+const PHONE_NUMBER_ID = "965465129992575";
+const otpStore = {};
+// { phone: { otp, expiresAt, verified } }
+
+// 🧠 Temporary user state (use DB in production)
+const userState = {};
+
+function generateOTP() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+// ================================
+// ✅ WEBHOOK VERIFICATION (GET)
+// ================================
+app.get('/webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode && token === VERIFY_TOKEN) {
+    console.log("✅ Webhook verified");
+    res.status(200).send(challenge);
+  } else {
+    res.sendStatus(403);
+  }
 });
 
+// ================================
+// ✅ RECEIVE MESSAGE (POST)
+// ================================
+app.post('/webhook', async (req, res) => {
+  console.log(" Webhook HIT:", new Date().toISOString());
 
-// ✅ Start server
-// server.listen(PORT, '0', () => {
-//   console.log(`🚀 Server running on port ${PORT}`);
+  try {
+    const body = req.body;
+
+    const value = body.entry?.[0]?.changes?.[0]?.value;
+    const message = value?.messages?.[0];
+    const contact = value?.contacts?.[0];
+
+    if (!message) return res.sendStatus(200);
+
+    const from = message.from;
+    const name = contact?.profile?.name || "User";
+
+    let userInput = '';
+
+    //  TEXT MESSAGE
+    if (message.type === "text") {
+      userInput = message.text.body.toLowerCase();
+    }
+
+    //  BUTTON CLICK
+    if (message.type === "interactive") {
+      userInput =
+        message.interactive.button_reply?.id ||
+        message.interactive.list_reply?.id;
+    }
+
+    console.log(`👤 ${name}  ${from}:`, userInput);
+
+    // 👉 Handle chatbot
+    await handleMessage(from, userInput);
+
+  } catch (error) {
+    console.error(" Error:", error.message);
+  }
+
+  res.sendStatus(200);
+});
+
+// ================================
+//  CHATBOT LOGIC
+// ================================
+async function handleMessage(from, input) {
+
+  const user = await User.findOne({ phone: from });
+
+  console.log("User:", user?.name, "| State:", userState[from], "| Input:", input);
+
+  // ================================
+  // ✅ STEP 1: OTP VERIFY (FIRST PRIORITY)
+  // ================================
+  if (userState[from] === "WAITING_FOR_OTP") {
+
+    if (!user || !user.resetOtp) {
+      return sendTextMessage(from, "❌ OTP not found. Type Hi again.");
+    }
+
+    if (new Date() > user.resetOtpExpire) {
+      user.resetOtp = null;
+      user.resetOtpExpire = null;
+      await user.save();
+
+      userState[from] = null;
+
+      return sendTextMessage(from, "⏰ OTP expired. Type Hi again.");
+    }
+
+    if (user.resetOtp !== input) {
+      return sendTextMessage(from, "❌ Invalid OTP");
+    }
+
+    // ✅ VERIFIED
+    user.resetOtp = null;
+    user.resetOtpExpire = null;
+    await user.save();
+
+    userState[from] = "VERIFIED";
+
+    return sendMenu(from, user.name || "User");
+  }
+
+  // ================================
+  // ✅ STEP 2: HI → SEND OTP
+  // ================================
+  if (input === "hi" || input === "hello") {
+
+    if (!user) {
+      return sendTextMessage(from, "❌ User not found");
+    }
+
+    const otp = generateOTP();
+
+    user.resetOtp = otp;
+    user.resetOtpExpire = new Date(Date.now() + 5 * 60 * 1000);
+    await user.save();
+
+    console.log("📧 OTP:", otp);
+
+    sendEmail(
+      user.email,
+      null,
+      "Your OTP Code",
+      `Your OTP is ${otp}`,
+      `<h3>Your OTP is: ${otp}</h3>`
+    );
+
+    userState[from] = "WAITING_FOR_OTP";
+
+    return sendTextMessage(from, `🔐 OTP sent to your email\nEnter OTP to continue`);
+  }
+
+  // ================================
+  // 🔐 STEP 3: PROTECT AFTER OTP
+  // ================================
+  if (userState[from] !== "VERIFIED") {
+    return sendTextMessage(from, "🔐 Please type *Hi* and verify OTP first");
+  }
+
+  // ================================
+  // ✅ STEP 4: FEATURES
+  // ================================
+
+  if (input === "Todays_Appointment") {
+
+    const today = new Date().toISOString().split("T")[0];
+
+    const appointment = await Appointment.findOne({
+      patient_id: user._id,
+      appointmentDate: today
+    }).populate("doctor_id", "name");
+
+    if (!appointment) {
+      return sendTextMessage(from, "❌ No appointment found for today");
+    }
+
+    return sendTextMessage(from, `📅 Today's Appointment:
+
+👨‍⚕ Doctor: ${appointment.doctor_id?.name || "N/A"}
+🕒 Time: ${appointment.timeSlot || "N/A"}
+📆 Date: ${appointment.appointmentDate || "N/A"}
+📌 Status: ${appointment.status || "N/A"}`);
+  }
+
+  if (input === "LAST_APPOINTMENTS") {
+
+    const lastAppointment = await Appointment.findOne({
+      patient_id: user._id,
+      appointmentDate: { $lt: new Date().toLocaleDateString("en-CA") }
+    })
+      .sort({ appointmentDate: -1 })
+      .populate("doctor_id", "name");
+
+    if (!lastAppointment) {
+      return sendTextMessage(from, "❌ No previous appointments found");
+    }
+
+    return sendTextMessage(from, `📅 Last Appointment:
+
+👨‍⚕ Doctor: ${lastAppointment.doctor_id?.name || "N/A"}
+🕒 Time: ${lastAppointment.timeSlot || "N/A"}
+📆 Date: ${lastAppointment.appointmentDate || "N/A"}
+📌 Status: ${lastAppointment.status || "N/A"}`);
+  }
+
+  if (input === "PRESCRIPTIONS") {
+
+    const lastAppointment = await Appointment.findOne({
+      patient_id: user._id,
+      status: "Completed"
+    }).sort({ appointmentDate: -1 });
+
+    if (!lastAppointment) {
+      return sendTextMessage(from, "❌ No completed appointment found");
+    }
+
+    const prescription = await AppointmentPrescription.findOne({
+      appointmentId: lastAppointment._id
+    }).populate("doctorId", "name");
+
+    if (!prescription) {
+      return sendTextMessage(from, "❌ No prescription found");
+    }
+
+    const imageUrl = prescription.prescriptionImage
+      ? `${process.env.BASE_URL}${prescription.prescriptionImage}`
+      : null;
+
+    const caption = `💊 Last Prescription
+
+👨‍⚕ Doctor: ${prescription.doctorId?.name || "N/A"}
+📅 Date: ${lastAppointment.appointmentDate}
+`;
+
+    if (imageUrl) {
+      return sendImageMessage(from, imageUrl, caption);
+    }
+
+    return sendTextMessage(from, caption);
+  }
+
+  // ================================
+  // DEFAULT
+  // ================================
+  return sendTextMessage(from, "👋 Type *Hi* to start");
+}
+// async function handleMessage(from, input) {
+//   let reply = "";
+
+//   const check_user = await User.findOne({ phone: from });
+//   console.log("User name:", check_user?.name);
+//   // 👉 START MENU
+//   if (!userState[from]) {
+//     // if (input === "hi" || input === "hello") {
+//     //   return sendMenu(from, check_user?.name || "User");
+//     // }
+//     if (!userState[from]) {
+
+//   if (input === "hi" || input === "hello") {
+
+//     const user = await User.findOne({ phone: from });
+
+//     if (!user) {
+//         return sendTextMessage(from, "❌ User not found");
+//     }
+
+//     const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+//     // ✅ Save OTP in DB
+//     user.resetOtp = otp;
+//     user.resetOtpExpire = new Date(Date.now() + 5 * 60 * 1000); // 5 min
+
+//     await user.save();
+
+//     console.log("📧 OTP:", otp);
+
+//     // ✅ Send Email
+//     await sendEmail(
+//         user.email,
+//         null,
+//         "Your OTP Code",
+//         `Your OTP is ${otp}`,
+//         `<h3>Your OTP is: ${otp}</h3>`
+//     );
+
+//     userState[from] = "WAITING_FOR_OTP";
+
+//     return sendTextMessage(
+//         from,
+//         `🔐 OTP sent to your email (${user.email})\nEnter OTP to continue`
+//     );
+// }
+// }
+
+// if (userState[from] === "WAITING_FOR_OTP") {
+
+//     const user = await User.findOne({ phone: from });
+
+//     if (!user || !user.resetOtp) {
+//         return sendTextMessage(from, "❌ OTP not found. Type Hi again.");
+//     }
+
+//     if (new Date() > user.resetOtpExpire) {
+//         user.resetOtp = null;
+//         user.resetOtpExpire = null;
+//         await user.save();
+
+//         userState[from] = null;
+
+//         return sendTextMessage(from, "⏰ OTP expired. Type Hi again.");
+//     }
+
+//     if (user.resetOtp !== input) {
+//         return sendTextMessage(from, "❌ Invalid OTP");
+//     }
+
+//     // ✅ VERIFIED
+//     user.resetOtp = null;
+//     user.resetOtpExpire = null;
+//     await user.save();
+
+//     userState[from] = "VERIFIED";
+
+//     // 🔥 IMPORTANT: return here
+//     return sendMenu(from, user.name || "User");
+// }
+
+//     if (input === "Todays_Appointment") {
+
+//       const user = await User.findOne({ phone: from });
+
+//       if (!user) {
+//         return sendTextMessage(from, "❌ User not found");
+//       }
+
+//       const today = new Date().toISOString().split("T")[0];
+
+//       const appointment = await Appointment.findOne({
+//         patient_id: user._id,
+//         appointmentDate: today
+//       }).populate("doctor_id", "name");
+
+//       console.log("Today date:", today);
+//       console.log("Today appointment:", appointment);
+
+//       if (!appointment) {
+//         return sendTextMessage(from, "❌ No appointment found for today");
+//       }
+
+//       const reply = `📅 Today's Appointment:
+
+// 👨‍⚕ Doctor: ${appointment.doctor_id?.name || "N/A"}
+// 🕒 Time: ${appointment.timeSlot || "N/A"}
+// 📆 Date: ${appointment.appointmentDate || "N/A"}
+// 📌 Status: ${appointment.status || "N/A"}
+// `;
+
+//       return sendTextMessage(from, reply);
+//     }
+//     else if (input === "LAST_APPOINTMENTS") {
+
+//       const user = await User.findOne({ phone: from });
+
+//       if (!user) {
+//         return sendTextMessage(from, "❌ User not found");
+//       }
+
+//       const today = new Date().toLocaleDateString("en-CA"); // ✅ safe for India
+
+//       const lastAppointment = await Appointment.findOne({
+//         patient_id: user._id,
+//         appointmentDate: { $lt: today }   // 🔥 only past appointments
+//       })
+//         .sort({ appointmentDate: -1 })        // 🔥 latest first
+//         .populate("doctor_id", "name");
+
+//       console.log("Last appointment:", lastAppointment);
+
+//       if (!lastAppointment) {
+//         return sendTextMessage(from, "❌ No previous appointments found");
+//       }
+
+//       const reply = `📅 Last Appointment:
+
+// 👨‍⚕ Doctor: ${lastAppointment.doctor_id?.name || "N/A"}
+// 🕒 Time: ${lastAppointment.timeSlot || "N/A"}
+// 📆 Date: ${lastAppointment.appointmentDate || "N/A"}
+// 📌 Status: ${lastAppointment.status || "N/A"}
+// `;
+
+//       return sendTextMessage(from, reply);
+//     }
+//     else if (input === "PRESCRIPTIONS") {
+
+//       const user = await User.findOne({ phone: from });
+
+//       if (!user) {
+//         return sendTextMessage(from, "❌ User not found");
+//       }
+
+//       // ✅ Step 1: Last completed appointment
+//       const lastAppointment = await Appointment.findOne({
+//         patient_id: user._id,
+//         status: "Completed"
+//       }).sort({ appointmentDate: -1 });
+
+//       if (!lastAppointment) {
+//         return sendTextMessage(from, "❌ No completed appointment found");
+//       }
+
+//       console.log("📅 Last Appointment ID:", lastAppointment._id);
+
+//       // ✅ Step 2: Prescription from that appointment
+//       const prescription = await AppointmentPrescription.findOne({
+//         appointmentId: lastAppointment._id
+//       })
+//         .populate("doctorId", "name");
+
+//       if (!prescription) {
+//         return sendTextMessage(from, "❌ No prescription found");
+//       }
+
+//       const baseUrl = process.env.BASE_URL;
+
+//       const imageUrl = prescription.prescriptionImage
+//         ? `${baseUrl}${prescription.prescriptionImage}`
+//         : null;
+
+//       // 🔥 DEBUG
+//       console.log("🖼 Raw Image Path:", prescription.prescriptionImage);
+//       console.log("🌐 Final Image URL:", imageUrl);
+
+//       const caption = `💊 Last Prescription
+
+// 👨‍⚕ Doctor: ${prescription.doctorId?.name || "N/A"}
+// 📅 Date: ${lastAppointment.appointmentDate || "N/A"}
+// 🕒 Time: ${lastAppointment.timeSlot || "N/A"}
+// 📌 Status: ${lastAppointment.status || "N/A"}
+// `;
+
+//       // ✅ Send Image
+//       if (imageUrl) {
+//         return sendImageMessage(from, imageUrl, caption);
+//       }
+
+//       return sendTextMessage(from, caption);
+//     }
+
+//     else {
+//       reply = "👋 Type *Hi* to start.";
+//     }
+//   }
+
+//   // 👉 Todays Appointment FLOW
+//   else if (userState[from] === "Todays_Appointment") {
+//     console.log("📌 Ticket:", input);
+
+//     userState[from] = null;
+
+//     reply = "✅ Your ticket has been created successfully!";
+//   }
+
+//   await sendTextMessage(from, reply);
+// }
+
+// ================================
+// 📤 SEND TEXT MESSAGE
+// ================================
+async function sendTextMessage(to, message) {
+
+  try {
+    const response = await axios.post(
+      `https://graph.facebook.com/v18.0/${PHONE_NUMBER_ID}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to: to,
+        text: { body: message }
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${ACCESS_TOKEN}`,
+          "Content-Type": "application/json"
+        }
+      }
+    );
+    console.log("Number" + to);
+    console.log("✅ MESSAGE SENT SUCCESSFULLY");
+    console.log("📤 Status:", response.status);
+    console.log("📤 Response:", JSON.stringify(response.data, null, 2));
+
+  } catch (error) {
+    console.log(" MESSAGE FAILED");
+
+    if (error.response) {
+      console.log(" Status:", error.response.status);
+      console.log(" Error Data:", JSON.stringify(error.response.data, null, 2));
+    } else {
+      console.log(" Error:", error.message);
+    }
+  }
+}
+
+// ================================
+// 🔘 SEND BUTTON MENU
+// ================================
+async function sendMenu(to, name) {
+
+  try {
+    const response = await axios.post(
+      `https://graph.facebook.com/v18.0/${PHONE_NUMBER_ID}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to: to,
+        type: "interactive",
+        interactive: {
+          type: "button",
+          body: {
+            text: `👋 Welcome ${name} !\nPlease choose an option:`
+          },
+          action: {
+            buttons: [
+              {
+                type: "reply",
+                reply: {
+                  id: "Todays_Appointment",
+                  title: "Todays Appointment"
+                }
+              },
+              {
+                type: "reply",
+                reply: {
+                  id: "PRESCRIPTIONS",
+                  title: "Prescriptions"
+                }
+              },
+              {
+                type: "reply",
+                reply: {
+                  id: "LAST_APPOINTMENTS",
+                  title: "Last Appointments"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${ACCESS_TOKEN}`,
+          "Content-Type": "application/json"
+        }
+      }
+    );
+
+    console.log("✅ MENU SENT");
+    console.log("📤 Status:", response.status);
+    console.log("📤 Response:", JSON.stringify(response.data, null, 2));
+
+  } catch (error) {
+    console.log(" MENU FAILED");
+
+    if (error.response) {
+      console.log(" Status:", error.response.status);
+      console.log(" Error Data:", JSON.stringify(error.response.data, null, 2));
+    } else {
+      console.log(" Error:", error.message);
+    }
+  }
+}
+
+async function sendImageMessage(to, imageUrl, caption = "") {
+  try {
+    const response = await axios.post(
+      `https://graph.facebook.com/v18.0/${PHONE_NUMBER_ID}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to: to,
+        type: "image",
+        image: {
+          link: imageUrl,
+          caption: caption
+        }
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${ACCESS_TOKEN}`,
+          "Content-Type": "application/json"
+        }
+      }
+    );
+
+    console.log("✅ IMAGE SENT");
+    console.log("📤 Status:", response.status);
+
+  } catch (error) {
+    console.log("❌ IMAGE SEND FAILED");
+    console.log(error.response?.data || error.message);
+  }
+}
+
+// server.listen(9027, '0.0.0.0', () => {
+//   console.log("✅ Server running on port 9027");
 // });
 
-
-// const express = require('express')
-// const mongoose= require('mongoose')
-// const cors =require('cors');
-// const allRoutes = require('./router/main_route')
-// const connectDataBase = require('./config/dbconfig')
-// const seedRolesAndPermissions = require('./seed/seedRolesPermissions');
-// const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
-// const path = require('path');
-// require('dotenv').config();
-
-// const multer = require("multer");
-
-// const fs = require("fs");
-// const User = require("./models/face_detection/user");
-
-
-
-// const app = express();
-// app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-
-// const http=require('http')
-// const server = http.createServer(app);
-
-// connectDataBase().then(seedRolesAndPermissions);
-// app.use(express.json());
-// app.use(express.urlencoded({ extended: true }));
-// app.use(cors());
-// app.use(allRoutes);
-
-
-
-
-// const PORT = process.env.PORT || 9027;
-// server.listen(PORT, () => {
-//   console.log(`Server running on port ${PORT}`);
-// });
+app.listen(3000, () => {
+  console.log("🚀 Server running on port 3000");
+});
