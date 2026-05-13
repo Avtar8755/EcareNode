@@ -11,6 +11,11 @@ const User = require('./models/users/users_model')
 const path = require('path');
 const axios = require('axios');
 require('dotenv').config();
+const multer = require('multer');
+const FormData = require('form-data');
+const fs = require('fs');
+
+const upload = multer({ dest: 'uploads/linkedin/' });
 
 const http = require('http');
 const { Server } = require('socket.io');
@@ -718,10 +723,241 @@ async function sendImageMessage(to, imageUrl, caption = "") {
   }
 }
 
-// server.listen(9027, '0.0.0.0', () => {
-//   console.log("✅ Server running on port 9027");
-// });
+app.post("/linkedin/token", async (req, res) => {
+  const { code } = req.body;
 
-app.listen(3000, () => {
-  console.log("🚀 Server running on port 3000");
+  console.log("📦 Code received:", code);
+
+  try {
+    const params = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: "http://10.10.10.21:9087/linkedin/callback",
+      client_id: "86lqmcker30yzn",
+      client_secret: "WPL_AP1.WPhVmq7EDGCzn5jR.t4F0+w==",
+    });
+
+    console.log("🔄 Fetching token from LinkedIn...");
+
+    const tokenRes = await axios.post(
+      "https://www.linkedin.com/oauth/v2/accessToken",
+      params.toString(),
+      {
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      }
+    );
+
+    console.log("✅ Token received:", tokenRes.data);
+
+    const access_token = tokenRes.data.access_token;
+
+    const userRes = await axios.get("https://api.linkedin.com/v2/userinfo", {
+      headers: { Authorization: `Bearer ${access_token}` },
+    });
+
+    console.log("✅ User info:", userRes.data);
+
+    res.json({
+      access_token,
+      userId: userRes.data.sub,
+      name: userRes.data.name,
+    });
+
+  } catch (error) {
+    console.error("❌ LinkedIn Token Error:", error.response?.data || error.message);
+    res.status(500).json({ error: error.response?.data || error.message });
+  }
 });
+
+app.post("/linkedin/post", upload.single("media"), async (req, res) => {
+  const { text, mediaType  } = req.body;
+  const mediaFile = req.file;
+
+  const token = process.env.LINKEDIN_ACCESS_TOKEN;
+  const author = `urn:li:organization:${process.env.LINKEDIN_ORG_ID}`;
+
+  console.log("📤 Posting to Company Page:", process.env.LINKEDIN_ORG_ID);
+  console.log("📝 Text:", text);
+  console.log("📝 Token:", token);
+
+  const linkedinHeaders = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+    "X-Restli-Protocol-Version": "2.0.0",
+  };
+
+  try {
+
+    // CASE 1: Text only
+    if (!mediaFile) {
+      const response = await axios.post(
+        "https://api.linkedin.com/v2/ugcPosts",
+        {
+          author,
+          lifecycleState: "PUBLISHED",
+          specificContent: {
+            "com.linkedin.ugc.ShareContent": {
+              shareCommentary: { text },
+              shareMediaCategory: "NONE",
+            },
+          },
+          visibility: {
+            "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC",
+          },
+        },
+        { headers: linkedinHeaders }
+      );
+      console.log("✅ Text post successful");
+      return res.json({ success: true, data: response.data });
+    }
+
+    // CASE 2: Image
+    if (mediaType === "image") {
+      const registerRes = await axios.post(
+        "https://api.linkedin.com/v2/assets?action=registerUpload",
+        {
+          registerUploadRequest: {
+            recipes: ["urn:li:digitalmediaRecipe:feedshare-image"],
+            owner: author,
+            serviceRelationships: [
+              {
+                relationshipType: "OWNER",
+                identifier: "urn:li:userGeneratedContent",
+              },
+            ],
+          },
+        },
+        { headers: linkedinHeaders }
+      );
+
+      const uploadUrl = registerRes.data.value.uploadMechanism[
+        "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"
+      ].uploadUrl;
+      const asset = registerRes.data.value.asset;
+
+      const imageBuffer = fs.readFileSync(mediaFile.path);
+      await axios.put(uploadUrl, imageBuffer, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": mediaFile.mimetype,
+        },
+      });
+
+      const postRes = await axios.post(
+        "https://api.linkedin.com/v2/ugcPosts",
+        {
+          author,
+          lifecycleState: "PUBLISHED",
+          specificContent: {
+            "com.linkedin.ugc.ShareContent": {
+              shareCommentary: { text },
+              shareMediaCategory: "IMAGE",
+              media: [
+                {
+                  status: "READY",
+                  description: { text: "Image" },
+                  media: asset,
+                  title: { text: "Post Image" },
+                },
+              ],
+            },
+          },
+          visibility: {
+            "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC",
+          },
+        },
+        { headers: linkedinHeaders }
+      );
+
+      fs.unlinkSync(mediaFile.path);
+      console.log("✅ Image post successful");
+      return res.json({ success: true, data: postRes.data });
+    }
+
+    // CASE 3: Video
+    if (mediaType === "video") {
+      const registerRes = await axios.post(
+        "https://api.linkedin.com/v2/assets?action=registerUpload",
+        {
+          registerUploadRequest: {
+            recipes: ["urn:li:digitalmediaRecipe:feedshare-video"],
+            owner: author,
+            serviceRelationships: [
+              {
+                relationshipType: "OWNER",
+                identifier: "urn:li:userGeneratedContent",
+              },
+            ],
+          },
+        },
+        { headers: linkedinHeaders }
+      );
+
+      const uploadUrl = registerRes.data.value.uploadMechanism[
+        "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"
+      ].uploadUrl;
+      const asset = registerRes.data.value.asset;
+
+      const videoBuffer = fs.readFileSync(mediaFile.path);
+      await axios.put(uploadUrl, videoBuffer, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/octet-stream",
+        },
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+      });
+
+      const postRes = await axios.post(
+        "https://api.linkedin.com/v2/ugcPosts",
+        {
+          author,
+          lifecycleState: "PUBLISHED",
+          specificContent: {
+            "com.linkedin.ugc.ShareContent": {
+              shareCommentary: { text },
+              shareMediaCategory: "VIDEO",
+              media: [
+                {
+                  status: "READY",
+                  description: { text: "Video" },
+                  media: asset,
+                  title: { text: "Post Video" },
+                },
+              ],
+            },
+          },
+          visibility: {
+            "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC",
+          },
+        },
+        { headers: linkedinHeaders }
+      );
+
+      fs.unlinkSync(mediaFile.path);
+      console.log("✅ Video post successful");
+      return res.json({ success: true, data: postRes.data });
+    }
+
+  } catch (error) {
+    console.error("❌ Post Error:", error.response?.data || error.message);
+    if (mediaFile?.path && fs.existsSync(mediaFile.path)) {
+      fs.unlinkSync(mediaFile.path);
+    }
+    return res.status(500).json({
+      success: false,
+      message: error.response?.data?.message || "Post failed",
+      error: error.response?.data || error.message,
+    });
+  }
+});
+
+server.listen(9027, '0.0.0.0', () => {
+  console.log("✅ Server running on port 9027");
+});
+// Whatsapp webhook must be publicly accessible, so we use server.listen instead of app.listen
+// app.listen(3000, () => {
+//   console.log("🚀 Server running on port 3000");
+// });
