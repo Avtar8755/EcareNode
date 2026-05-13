@@ -255,23 +255,88 @@ exports.inactiveHospitals = async (req, res) => {
       });
     }
 
-    const result = await Hospital.updateMany(
+    const updatedAt = moment()
+      .tz("Asia/Kolkata")
+      .format("YYYY-MM-DD HH:mm:ss");
+
+    // 1. Update hospitals collection
+    await Hospital.updateMany(
       { _id: { $in: ids } },
       {
         $set: {
-          isActive: isActive,
-          updatedAt: moment().tz("Asia/Kolkata").format("YYYY-MM-DD HH:mm:ss"),
+          isActive,
+          updatedAt,
+        },
+      }
+    );
+
+    // 2. Find hospital users
+    const hospitalUsers = await User.find({
+      role: "hospital",
+      hospital_id: { $in: ids },
+    });
+
+    const hospitalUserIds = hospitalUsers.map((u) => u._id);
+
+    // 3. Update hospital users
+    await User.updateMany(
+      {
+        role: "hospital",
+        hospital_id: { $in: ids },
+      },
+      {
+        $set: {
+          isActive,
+          updatedAt,
+        },
+      }
+    );
+
+    // 4. Find doctors & nurses
+    const staffUsers = await User.find({
+      hospital_id: { $in: ids },
+      role: { $in: ["doctor", "nurse"] },
+    });
+
+    const staffIds = staffUsers.map((u) => u._id);
+
+    // 5. Update doctors & nurses
+    await User.updateMany(
+      {
+        _id: { $in: staffIds },
+      },
+      {
+        $set: {
+          isActive,
+          updatedAt,
+        },
+      }
+    );
+
+    // 6. Update patients created by those staff
+    await User.updateMany(
+      {
+        role: "patient",
+        createdBy: { $in: staffIds },
+      },
+      {
+        $set: {
+          isActive,
+          updatedAt,
         },
       }
     );
 
     res.status(200).json({
       success: true,
-      message: `${result.modifiedCount} hospital(s) ${isActive ? "activated" : "deactivated"
-        } successfully.`,
+      message: `Hospital and related users ${
+        isActive ? "activated" : "deactivated"
+      } successfully.`,
     });
+
   } catch (error) {
     console.error("Toggle active status error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to update hospital status",

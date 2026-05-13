@@ -103,6 +103,68 @@ exports.registration = async (req, res) => {
 
     console.log("role hh ",role);
 
+    if (role === "patient") {
+
+  // Patient email should not match doctor/nurse/hospital/admin
+  if (email) {
+    const existingEmail = await User.findOne({
+      email: email.trim().toLowerCase(),
+      role: { $in: ["doctor", "nurse", "hospital", "admin"] }
+    });
+
+    if (existingEmail) {
+      return res.status(400).json({
+        success: false,
+        message: `Email already registered with other role`,
+      });
+    }
+  }
+
+  // Patient phone should not match doctor/nurse/hospital/admin
+  if (phone) {
+    const existingPhone = await User.findOne({
+      phone: phone.trim(),
+      role: { $in: ["doctor", "nurse", "hospital", "admin"] }
+    });
+
+    if (existingPhone) {
+      return res.status(400).json({
+        success: false,
+        message: `Phone number already registered with other role`,
+      });
+    }
+  }
+
+} else {
+
+  // Doctor/Nurse/Hospital/Admin must always be unique
+  if (email) {
+    const existingEmail = await User.findOne({
+      email: email.trim().toLowerCase(),
+    });
+
+    if (existingEmail) {
+      return res.status(400).json({
+        success: false,
+        message: "Email already registered",
+      });
+    }
+  }
+
+  if (phone) {
+    const existingPhone = await User.findOne({
+      phone: phone.trim(),
+    });
+
+    if (existingPhone) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone number already registered",
+      });
+    }
+  }
+}
+
     if (role !== "patient" && email) {
       const existing = await User.findOne({ email });
       if (existing) {
